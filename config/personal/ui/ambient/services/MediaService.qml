@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import Quickshell.Services.Mpris
 
 Item {
@@ -46,20 +47,90 @@ Item {
         && player.lengthSupported
         && duration > 0
 
+    // spotify-player leaves shuffle and repeat out of the shared media
+    // controls, so those two go through its own command.
+    readonly property bool usesCommand:
+        (player?.dbusName ?? "").toLowerCase().includes("spotify_player")
+
+    property bool commandShuffle: false
+    property string commandRepeat: "off"
+
+    function runCommand(name) {
+        if (command.running)
+            return
+
+        command.command = ["spotify_player", "playback", name]
+        command.running = true
+    }
+
+    function readState() {
+        if (usesCommand && !stateReader.running)
+            stateReader.running = true
+    }
+
+    onUsesCommandChanged: readState()
+    onTitleChanged: readState()
+
+    Process {
+        id: command
+
+        onExited: settle.restart()
+    }
+
+    // The player needs a moment to hear back from Spotify.
+    Timer {
+        id: settle
+        interval: 600
+        onTriggered: root.readState()
+    }
+
+    // Catches changes made in the player or on another device. This reads
+    // what the player already knows; it does not ask Spotify.
+    Timer {
+        interval: 5000
+        repeat: true
+        running: root.active && root.usesCommand
+        triggeredOnStart: true
+        onTriggered: root.readState()
+    }
+
+    Process {
+        id: stateReader
+
+        command: ["timeout", "3", "spotify_player", "get", "key", "playback"]
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const state = JSON.parse(text)
+
+                    root.commandShuffle = state?.shuffle_state === true
+                    root.commandRepeat = state?.repeat_state || "off"
+                } catch (error) {
+                    // Nothing is playing, or the player is still starting.
+                }
+            }
+        }
+    }
+
     readonly property bool canShuffle:
-        (player?.canControl && player?.shuffleSupported) ?? false
+        usesCommand || (player?.canControl && player?.shuffleSupported) === true
 
     readonly property bool shuffled:
-        player?.shuffle ?? false
+        usesCommand ? commandShuffle : player?.shuffle ?? false
 
     readonly property bool canRepeat:
-        (player?.canControl && player?.loopSupported) ?? false
+        usesCommand || (player?.canControl && player?.loopSupported) === true
 
     readonly property bool repeating:
-        canRepeat && player.loopState !== MprisLoopState.None
+        usesCommand
+        ? commandRepeat !== "off"
+        : canRepeat && player.loopState !== MprisLoopState.None
 
     readonly property bool repeatTrack:
-        canRepeat && player.loopState === MprisLoopState.Track
+        usesCommand
+        ? commandRepeat === "track"
+        : canRepeat && player.loopState === MprisLoopState.Track
 
     function toggle() {
         if (player?.canTogglePlaying)
@@ -83,11 +154,18 @@ Item {
     }
 
     function toggleShuffle() {
-        if (canShuffle)
+        if (usesCommand)
+            runCommand("shuffle")
+        else if (canShuffle)
             player.shuffle = !player.shuffle
     }
 
     function toggleRepeat() {
+        if (usesCommand) {
+            runCommand("repeat")
+            return
+        }
+
         if (!canRepeat)
             return
 
