@@ -23,6 +23,10 @@ enable_audio_visualization = true
 enable_mouse_scroll_volume = true
 app_refresh_duration_in_ms = 50
 
+# Ask Spotify every 10 seconds what is playing. Otherwise the player asks only
+# once when a song ends, and freezes there if a phone was slow to change songs.
+playback_refresh_duration_in_ms = 10000
+
 # The ambient player tile already shows what is playing.
 enable_notify = false
 

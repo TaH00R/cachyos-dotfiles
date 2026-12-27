@@ -139,6 +139,17 @@ Scope {
         queueReader.running = true
     }
 
+    // The queued song being skipped to.
+    property string wanted: ""
+
+    function playQueued(id, place) {
+        if (action.running)
+            return
+
+        run("skip-to", id, place)
+        wanted = id
+    }
+
     function run(...args) {
         if (action.running)
             return
@@ -193,7 +204,10 @@ Scope {
 
     Process {
         id: action
-        onExited: actionSettle.restart()
+        onExited: {
+            root.wanted = ""
+            actionSettle.restart()
+        }
     }
 
     Process {

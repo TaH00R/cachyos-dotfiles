@@ -198,18 +198,31 @@ lyric_lines() {
         | jq -Rsc '{synced: false, lines: [rtrimstr("\n") | select(. != "") | split("\n")[] | {at: 0, text: .}]}'
 }
 
-# The next songs. The player sends this in pieces and sometimes loses one,
-# so a broken answer is asked for again.
+# The next songs, trimmed to what the music panel shows.
 queue_list() {
-    local list
-    for _ in {1..6}; do
-        if list=$(timeout 5 spotify_player get key queue 2>/dev/null | jq -ce '[.queue[]
-                | {name, artist: ([.artists[]?.name] | join(", ")),
-                   art: ((.album.images // []) | min_by(.width // 0) | .url // "")}]' 2>/dev/null); then
-            printf '%s\n' "$list"
-            return
-        fi
-        sleep 0.4
+    "$(dirname "$(readlink -f "$0")")/music-queue" 2>/dev/null \
+        | jq -ce '[.queue[] | {id, name, artist: ([.artists[]?.name] | join(", ")),
+            art: ((.album.images // []) | min_by(.width // 0) | .url // "")}]' 2>/dev/null
+}
+
+# Play a song from the queue. Spotify can only skip one at a time, and starting
+# the song directly would lose the playlist and its order. Takes the song's id
+# and its place in the queue, counting from 1.
+skip_to() {
+    local i
+
+    exec 9> "$XDG_RUNTIME_DIR/personal-music-shuffle.lock"
+    flock -n 9 || return 0
+
+    for ((i = 0; i < $2; i++)); do
+        timeout 5 spotify_player playback next >/dev/null || return 1
+        sleep 0.5
+    done
+
+    for _ in {1..8}; do
+        refresh
+        sleep 0.6
+        [[ "$(playback | jq -r '.item.id // empty')" == "$1" ]] && return
     done
     return 1
 }
@@ -278,6 +291,11 @@ case "${1:-toggle}" in
     # For the music panel.
     queue-list)
         listening && queue_list
+        ;;
+
+    skip-to)
+        [[ "${2:-}" =~ ^[A-Za-z0-9]{10,40}$ && "${3:-}" =~ ^[1-9][0-9]?$ ]] || exit 1
+        listening && skip_to "$2" "$3"
         ;;
 
     playlists)

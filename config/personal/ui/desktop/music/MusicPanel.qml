@@ -566,45 +566,73 @@ PanelWindow {
 
                     Behavior on opacity { NumberAnimation { duration: 150 } }
 
-                    delegate: RowLayout {
+                    delegate: Rectangle {
                         id: next
 
                         required property var modelData
+                        required property int index
+
+                        readonly property bool wanted:
+                            root.music.wanted === modelData.id
 
                         width: queueView.width
                         height: 46
-                        spacing: 10
+                        color: wanted || nextMouse.containsMouse
+                               ? root.theme.selectedSurface
+                               : "transparent"
 
-                        Rectangle {
-                            implicitWidth: 38
-                            implicitHeight: 38
-                            color: root.theme.surface
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 4
+                            anchors.rightMargin: 4
+                            spacing: 10
 
-                            Image {
-                                anchors.fill: parent
-                                source: next.modelData.art
-                                sourceSize.width: 64
-                                sourceSize.height: 64
-                                asynchronous: true
+                            Rectangle {
+                                implicitWidth: 38
+                                implicitHeight: 38
+                                color: root.theme.surface
+
+                                Image {
+                                    anchors.fill: parent
+                                    source: next.modelData.art
+                                    sourceSize.width: 64
+                                    sourceSize.height: 64
+                                    asynchronous: true
+                                }
+                            }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 1
+
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: next.modelData.name
+                                    color: next.wanted
+                                           ? root.theme.accent
+                                           : root.theme.foreground
+                                }
+
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: next.wanted
+                                          ? "Skipping to it..."
+                                          : next.modelData.artist
+                                    color: root.theme.muted
+                                    font.pixelSize: 11
+                                }
                             }
                         }
 
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 1
-
-                            Label {
-                                Layout.fillWidth: true
-                                text: next.modelData.name
-                                font.pixelSize: 12
-                            }
-
-                            Label {
-                                Layout.fillWidth: true
-                                text: next.modelData.artist
-                                color: root.theme.muted
-                                font.pixelSize: 11
-                            }
+                        MouseArea {
+                            id: nextMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            enabled: !root.music.busy
+                            onClicked: root.music.playQueued(
+                                next.modelData.id, next.index + 1
+                            )
                         }
                     }
 

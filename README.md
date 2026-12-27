@@ -39,7 +39,7 @@ Click a notification to open its app, use its buttons, or swipe it away.
 
 | Keys | Action |
 |---|---|
-| `Super+S` | Music panel: lyrics on the left, controls and playlists in the middle, queue on the right. Pick a playlist and it plays on shuffle |
+| `Super+S` | Music panel: lyrics on the left, controls and playlists in the middle, queue on the right. Pick a playlist and it plays on shuffle, or click a queued song to skip to it |
 | `Super+Shift+P` | Your playlists, in the full player. Press again to hide it |
 | `Super+R` | Shuffle again: a new order, without stopping the current song |
 | `Super+Shift+Q` | Queue |
