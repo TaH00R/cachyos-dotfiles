@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Pick a colour anywhere on screen and copy its hex code.
+
+set -euo pipefail
+
+colour=$(hyprpicker -f hex) || exit 0
+[[ "$colour" =~ ^#[0-9A-Fa-f]{6}$ ]] || exit 0
+
+printf '%s' "$colour" | wl-copy --type text/plain
+
+swatch="${XDG_RUNTIME_DIR:-/tmp}/personal-colour.png"
+magick -size 64x64 xc:none -fill "$colour" -draw 'roundrectangle 0,0 63,63 16,16' "$swatch"
+
+rgb=$(printf '%d, %d, %d' "0x${colour:1:2}" "0x${colour:3:2}" "0x${colour:5:2}")
+notify-send -a "Colour" -i "$swatch" "$colour copied" "rgb($rgb)"

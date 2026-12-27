@@ -11,3 +11,5 @@ systemctl --user import-environment \
 systemctl --user restart personal-session.service
 
 systemctl --user restart personal-session-idle.service
+
+"$HOME/.config/personal/scripts/focus" recover &

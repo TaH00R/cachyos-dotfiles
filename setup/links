@@ -1,0 +1,12 @@
+# repo path -> place in your home folder
+config/personal                               .config/personal
+config/hypr                                   .config/hypr
+config/kitty                                  .config/kitty
+config/uwsm                                   .config/uwsm
+config/systemd/user                           .config/systemd/user
+config/zsh/.zshrc                             .config/zsh/.zshrc
+config/zsh/user.zsh                           .config/zsh/user.zsh
+config/autostart/personal-discord.desktop     .config/autostart/personal-discord.desktop
+bin/dots                                      .local/bin/dots
+bin/cache-clean                               .local/bin/cache-clean
+bin/tmp-clean                                 .local/bin/tmp-clean

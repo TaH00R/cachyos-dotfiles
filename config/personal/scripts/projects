@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Pick a project and open it: the editor and a terminal, both in its folder.
+# Alt+Enter opens only the terminal. Set PROJECTS_DIR to use another folder.
+
+set -euo pipefail
+
+root="${PROJECTS_DIR:-$HOME/projects}"
+theme="$HOME/.config/personal/ui/launcher/launcher.rasi"
+
+mapfile -d '' -t folders < <(
+    find "$root" -mindepth 1 -maxdepth 1 -type d -not -name '.*' -printf '%T@ %p\0' \
+        | sort -zrn | cut -zd' ' -f2-
+)
+
+[[ ${#folders[@]} -gt 0 ]] || { notify-send "Projects" "Nothing in $root yet"; exit 0; }
+
+describe() {
+    local folder=$1 branch changes note=""
+
+    if [[ -e "$folder/.git" ]]; then
+        branch=$(git -C "$folder" branch --show-current 2>/dev/null) || branch=""
+        changes=$(git -C "$folder" status --porcelain 2>/dev/null | wc -l)
+        note="${branch:-detached}"
+        [[ "$changes" -eq 0 ]] || note+=", $changes unsaved"
+    fi
+
+    printf '%s%s\n' "$(basename "$folder")" "${note:+   ·  $note}"
+}
+
+if [[ "${1:-}" == "list" ]]; then
+    for folder in "${folders[@]}"; do describe "$folder"; done
+    exit 0
+fi
+
+status=0
+choice=$(for folder in "${folders[@]}"; do describe "$folder"; done \
+    | rofi -no-config -dmenu -i -format i -p "Projects" \
+        -kb-accept-alt "" -kb-custom-1 "Alt+Return" -theme "$theme") || status=$?
+
+[[ "$choice" =~ ^[0-9]+$ ]] || exit 0
+[[ "$status" -eq 0 || "$status" -eq 10 ]] || exit 0
+
+folder="${folders[$choice]}"
+
+[[ "$status" -eq 10 ]] || setsid -f code "$folder" >/dev/null 2>&1
+setsid -f kitty --directory "$folder" >/dev/null 2>&1

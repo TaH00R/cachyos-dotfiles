@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# A focus session: silences notifications, then tells you when time is up.
+#   focus [MINUTES]   start (25 by default), or stop if one is running
+#   focus status      time left
+
+set -euo pipefail
+
+state="$HOME/.local/state/personal/focus"
+unit="personal-focus"
+self="$HOME/.config/personal/scripts/focus"
+notifications="$HOME/.config/personal/scripts/notifications"
+
+quiet() {
+    [[ "$("$notifications" status | jq -r .doNotDisturb)" == "true" ]]
+}
+
+set_quiet() {
+    if [[ "$1" == "on" ]]; then
+        quiet || "$notifications" dnd >/dev/null
+    else
+        ! quiet || "$notifications" dnd >/dev/null
+    fi
+}
+
+# Puts notifications back the way they were before the session.
+end() {
+    local before="off"
+    [[ ! -f "$state" ]] || read -r _ before < "$state"
+    set_quiet "$before"
+    rm -f -- "$state"
+}
+
+start() {
+    local minutes=$1 before="off"
+
+    quiet && before="on"
+    mkdir -p "$(dirname "$state")"
+    printf '%s %s\n' "$(($(date +%s) + minutes * 60))" "$before" > "$state"
+
+    systemctl --user reset-failed "$unit.timer" "$unit.service" 2>/dev/null || true
+    systemd-run --user --quiet --collect --unit "$unit" \
+        --on-active="${minutes}m" --timer-property=AccuracySec=1s "$self" finish
+
+    notify-send -a "Focus" -t 2500 "Focus for $minutes min" "Notifications are off until then"
+    sleep 2.6
+    [[ ! -f "$state" ]] || set_quiet on
+}
+
+case "${1:-toggle}" in
+    toggle)
+        if [[ -f "$state" ]]; then "$self" stop; else start 25; fi
+        ;;
+
+    stop)
+        [[ -f "$state" ]] || exit 0
+        systemctl --user stop "$unit.timer" 2>/dev/null || true
+        end
+        notify-send -a "Focus" "Focus ended" "Notifications are back on"
+        ;;
+
+    finish)
+        end
+        notify-send -a "Focus" "Time for a break" "Focus session done"
+        ;;
+
+    status)
+        [[ -f "$state" ]] || { echo "No focus session"; exit 0; }
+        read -r until _ < "$state"
+        left=$((until - $(date +%s)))
+        printf '%d:%02d left\n' "$((left > 0 ? left / 60 : 0))" "$((left > 0 ? left % 60 : 0))"
+        ;;
+
+    # After a restart the timer is gone, so don't leave notifications off.
+    recover)
+        [[ -f "$state" ]] || exit 0
+        ! systemctl --user is-active --quiet "$unit.timer" || exit 0
+        for _ in {1..30}; do
+            "$notifications" status >/dev/null 2>&1 && break
+            sleep 1
+        done
+        end
+        ;;
+
+    *)
+        [[ "$1" =~ ^[1-9][0-9]{0,2}$ ]] || { echo "Usage: focus [MINUTES|stop|status]" >&2; exit 1; }
+        [[ ! -f "$state" ]] || "$self" stop
+        start "$1"
+        ;;
+esac

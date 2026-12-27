@@ -24,6 +24,17 @@ present() {
         -p "$HOME/.config/personal/ui/snap/shell.qml"
 }
 
+# The windows on screen, topmost first, so a click can pick one. Wrapped in
+# an object because quickshell splits a bare [list] into several arguments.
+windows() {
+    { hyprctl monitors -j; hyprctl clients -j; } | jq -sc '
+        (.[0] | map(.activeWorkspace.name, .specialWorkspace.name) | map(select(. != null and . != ""))) as $shown
+        | .[1]
+        | map(select(.mapped and (.hidden | not) and (.workspace.name | IN($shown[]))))
+        | sort_by([(.workspace.name | startswith("special") | not), .fullscreen == 0, (.floating | not), .focusHistoryID])
+        | {windows: map({x: .at[0], y: .at[1], w: .size[0], h: .size[1]})}'
+}
+
 # crop FRAME "X,Y WxH": cut an area, given in screen units, out of the frame.
 crop() {
     local frame=$1 area
@@ -54,10 +65,14 @@ case "$mode" in
         frame=$(mktemp "$runtime/snap-XXXXXX.ppm")
         trap 'rm -f -- "$frame"' EXIT
 
+        windows > "$frame.json" &
         grim -t ppm "$frame"
+        wait
+        list=$(cat -- "$frame.json" 2>/dev/null) || list=""
+        rm -f -- "$frame.json"
 
         # The desktop shell shows the selector, then runs "snap crop".
-        reply=$(timeout 2 quickshell -p "$desktop" ipc call snap select "$frame" 2>/dev/null) || reply=""
+        reply=$(timeout 2 quickshell -p "$desktop" ipc call snap select "$frame" "${list:-none}" 2>/dev/null) || reply=""
 
         case "$reply" in
             ok)

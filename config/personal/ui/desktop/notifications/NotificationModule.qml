@@ -1,4 +1,5 @@
-import "../notificationstate" as Shared
+import "../notificationstate" as State
+import "../shared" as Shared
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -233,6 +234,42 @@ Scope {
             entry.notification.dismiss()
     }
 
+    // Clicking a card runs the app's own action and brings its window up.
+    function activate(id) {
+        const notification = activeNotifications.find(
+            item => item.id === id
+        )?.notification
+
+        if (!notification)
+            return
+
+        const window = Shared.Windows.find([
+            notification.desktopEntry,
+            notification.appName
+        ])
+
+        runAction(id, "default")
+
+        if (window)
+            Shared.Windows.focus(window)
+    }
+
+    function runAction(id, identifier) {
+        const notification = activeNotifications.find(
+            item => item.id === id
+        )?.notification
+
+        const action = notification?.actions.find(
+            item => item.identifier === identifier
+        )
+
+        if (action)
+            action.invoke()
+
+        // Most apps close the notification themselves; this covers the rest.
+        dismiss(id)
+    }
+
     function expire(id) {
         const entry =
             activeNotifications.find(
@@ -379,25 +416,25 @@ Scope {
     }
 
     Binding {
-        target: Shared.NotificationState
+        target: State.NotificationState
         property: "unread"
         value: root.unreadCount
     }
 
     Binding {
-        target: Shared.NotificationState
+        target: State.NotificationState
         property: "doNotDisturb"
         value: root.doNotDisturb
     }
 
     Binding {
-        target: Shared.NotificationState
+        target: State.NotificationState
         property: "centreOpened"
         value: centre.opened
     }
 
     Connections {
-        target: Shared.NotificationState
+        target: State.NotificationState
 
         function onToggleCentre() {
             root.toggleCentre()
@@ -416,7 +453,7 @@ Scope {
         bodySupported: true
         bodyMarkupSupported: false
 
-        actionsSupported: false
+        actionsSupported: true
         imageSupported: true
         persistenceSupported: false
 

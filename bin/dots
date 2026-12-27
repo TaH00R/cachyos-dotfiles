@@ -1,0 +1,133 @@
+#!/usr/bin/env bash
+# One command for the desktop config.
+
+set -euo pipefail
+
+repo=$(dirname "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")")
+cd "$repo"
+
+usage() {
+    cat <<'TXT'
+dots status           what changed since the last save
+dots save [MESSAGE]   save everything
+dots log              earlier saves
+dots undo             go back to the last save (keeps your changes in a stash)
+dots link             put the links in your home folder
+dots doctor           check links, services, tools and the desktop shell
+dots reload           restart the desktop shell and Hyprland's config
+dots edit             open the config in your editor
+TXT
+}
+
+# Runs a function with "source target" for every entry in setup/links.
+each_link() {
+    local source target
+    while read -r source target; do
+        [[ -z "$source" || "$source" == \#* ]] || "$1" "$repo/$source" "$HOME/$target"
+    done < setup/links
+}
+
+link_one() {
+    local source=$1 target=$2 aside
+
+    [[ "$(readlink -f "$target")" != "$source" ]] || return 0
+    mkdir -p "$(dirname "$target")"
+
+    # Never overwrite: whatever is there is moved aside first.
+    if [[ -e "$target" || -L "$target" ]]; then
+        aside="$target.before-dots-$(date +%Y%m%d-%H%M%S)"
+        mv -- "$target" "$aside"
+        echo "kept your old $target as $aside"
+    fi
+
+    ln -s "$source" "$target"
+    echo "linked $target"
+}
+
+problems=0
+
+check() {
+    if [[ "$1" == ok ]]; then
+        printf '  \e[32m✓\e[0m %s\n' "$2"
+    else
+        printf '  \e[31m✗\e[0m %s\n' "$2"
+        problems=$((problems + 1))
+    fi
+}
+
+check_link() {
+    if [[ "$(readlink -f "$2")" == "$1" ]]; then check ok "${2/#$HOME/\~}"
+    else check bad "${2/#$HOME/\~} is not linked (dots link)"; fi
+}
+
+doctor() {
+    local service errors tool
+
+    echo "Links"
+    each_link check_link
+
+    echo "Services"
+    while read -r service; do
+        if systemctl --user is-active --quiet "$service"; then check ok "$service"
+        else check bad "$service is not running"; fi
+    done < setup/services
+
+    echo "Tools"
+    for tool in quickshell hyprctl grim magick rofi satty hyprpicker zbarimg jq tesseract; do
+        if command -v "$tool" >/dev/null; then check ok "$tool"
+        else check bad "$tool is missing (see setup/packages)"; fi
+    done
+
+    echo "Desktop"
+    if timeout 5 config/personal/scripts/desktop status >/dev/null 2>&1; then check ok "shell is answering"
+    else check bad "shell is not answering (dots reload)"; fi
+
+    errors=$(hyprctl configerrors 2>/dev/null || echo "Hyprland is not running")
+    if [[ -z "${errors//[[:space:]]/}" ]]; then check ok "Hyprland config"
+    else check bad "Hyprland config: $errors"; fi
+
+    if [[ $problems -gt 0 ]]; then
+        echo "$problems to fix."
+        return 1
+    fi
+
+    echo "All good."
+}
+
+case "${1:-status}" in
+    status)
+        if [[ -z "$(git status --porcelain)" ]]; then echo "Nothing changed since: $(git log -1 --format='%s (%cr)')"
+        else git status --short; fi
+        ;;
+
+    save)
+        shift
+        git add -A
+        ! git diff --cached --quiet || { echo "Nothing to save."; exit 0; }
+        git commit -q -m "${*:-Update $(git diff --cached --name-only | xargs -n1 dirname | sort -u | head -n 3 | paste -sd ' ')}"
+        git log -1 --format='Saved: %s' --shortstat
+        ;;
+
+    log)
+        git log --format='%C(auto)%h  %<(16)%cr  %s' "${@:2}"
+        ;;
+
+    undo)
+        [[ -n "$(git status --porcelain)" ]] || { echo "Nothing to undo."; exit 0; }
+        git status --short
+        git stash push -q --include-untracked -m "dots undo $(date '+%F %T')"
+        echo "Back to the last save. To get these changes back: git -C $repo stash pop"
+        ;;
+
+    link)   each_link link_one ;;
+    doctor) doctor ;;
+
+    reload)
+        hyprctl reload >/dev/null
+        config/personal/scripts/desktop restart
+        ;;
+
+    edit)   exec "${VISUAL:-code}" "$repo" ;;
+    help|-h|--help) usage ;;
+    *)      usage >&2; exit 1 ;;
+esac

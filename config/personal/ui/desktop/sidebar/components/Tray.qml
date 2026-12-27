@@ -1,7 +1,7 @@
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 import Quickshell.Services.SystemTray
+import "../../shared" as Shared
 
 Rectangle {
     id: root
@@ -58,21 +58,6 @@ Rectangle {
     TrayMenu {
         id: trayMenu
         theme: root.theme
-    }
-
-    // The app's open window, matched by name ("spotify-client" is Spotify).
-    function windowFor(item) {
-        const names = [item.id, item.title]
-            .map(name => String(name || "").toLowerCase().split(/[^a-z0-9]/)[0])
-            .filter(name => name.length > 2)
-
-        return Hyprland.toplevels.values.find(window =>
-            names.includes(
-                String(window.lastIpcObject?.class
-                       || window.wayland?.appId
-                       || "").toLowerCase()
-            )
-        ) || null
     }
 
     Behavior on implicitHeight {
@@ -311,18 +296,12 @@ Rectangle {
             // Shows the app's window if it has one. Without a window, some
             // apps only offer their menu, so those get the menu instead.
             function openApp() {
-                const window = root.windowFor(modelData)
+                const window = Shared.Windows.find([modelData.id, modelData.title])
 
                 if (window) {
                     trayMenu.visible = false
 
-                    Quickshell.execDetached([
-                        "hyprctl",
-                        "dispatch",
-                        "hl.dsp.focus({ window = \"address:0x"
-                            + window.address.replace(/^0x/, "")
-                            + "\" })"
-                    ])
+                    Shared.Windows.focus(window)
                     return
                 }
 

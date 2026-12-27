@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Read what is inside a screenshot.
+#   available       succeeds when text can be read
+#   text FILE       copy the words in the picture
+#   code FILE       print the first QR code or barcode
+#   use-code TEXT   copy it, and open it when it is a web link
+
+set -euo pipefail
+
+case "${1:-}" in
+    available)
+        command -v tesseract >/dev/null
+        ;;
+
+    text)
+        # Enlarged grey text reads far better than small screen text.
+        text=$(magick "$2" -colorspace Gray -resize 250% png:- \
+            | tesseract - - --psm 6 2>/dev/null | sed 's/[[:space:]]*$//')
+        [[ -n "${text//[[:space:]]/}" ]] || exit 1
+        printf '%s' "$text" | wl-copy --type text/plain
+        ;;
+
+    code)
+        zbarimg -q --raw -- "$2" 2>/dev/null | head -n 1 || true
+        ;;
+
+    use-code)
+        printf '%s' "$2" | wl-copy --type text/plain
+
+        if [[ "$2" =~ ^https?://[^[:space:]]+$ ]]; then
+            xdg-open "$2"
+        else
+            notify-send -a Snap "Code copied" "$2"
+        fi
+        ;;
+
+    *)
+        printf 'Usage: snap-read {available|text FILE|code FILE|use-code TEXT}\n' >&2
+        exit 1
+        ;;
+esac

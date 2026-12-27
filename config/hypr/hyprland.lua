@@ -133,3 +133,4 @@ hl.config({
 require("config.personal-gestures")
 require("config.hardware")
 require("config.workspace-binds")
+require("config.extras")

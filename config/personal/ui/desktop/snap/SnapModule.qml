@@ -9,6 +9,9 @@ Scope {
 
     property string frame: ""
 
+    // Open windows when the picture was taken, topmost first.
+    property var windows: []
+
     readonly property bool active: frame.length > 0
 
     readonly property string script:
@@ -61,6 +64,7 @@ Scope {
                 screen: modelData
                 frame: root.frame
                 visible: !root.closing
+                windows: root.windows
 
                 onChosen: (x, y, width, height) =>
                     root.finish(x, y, width, height)
@@ -73,9 +77,15 @@ Scope {
     IpcHandler {
         target: "snap"
 
-        function select(path: string): string {
+        function select(path: string, windows: string): string {
             if (root.active)
                 return "busy"
+
+            try {
+                root.windows = JSON.parse(windows).windows || []
+            } catch (error) {
+                root.windows = []
+            }
 
             root.frame = path
             return "ok"

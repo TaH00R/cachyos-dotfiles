@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
+import Quickshell.Io
 import Quickshell.Wayland
 
 ShellRoot {
@@ -12,6 +13,54 @@ ShellRoot {
     property int remaining: duration
     property bool closing: false
     property bool copied: false
+
+    readonly property string reader:
+        Quickshell.env("HOME") + "/.config/personal/scripts/snap-read"
+
+    // "Text" appears once a text reader is installed, and "QR" only when
+    // there is a code in the picture.
+    property bool canRead: false
+    property string code: ""
+    property string textLabel: "Text"
+
+    readonly property var actions: [
+        "Copy",
+        ...(canRead ? ["Text"] : []),
+        ...(code ? ["QR"] : []),
+        "Edit", "Open", "Delete"
+    ]
+
+    Process {
+        command: [root.reader, "available"]
+        running: true
+        onExited: status => root.canRead = status === 0
+    }
+
+    Process {
+        command: [root.reader, "code", root.imagePath]
+        running: root.imagePath.length > 0
+
+        stdout: StdioCollector {
+            onStreamFinished: root.code = text.trim()
+        }
+    }
+
+    Process {
+        id: textReader
+
+        command: [root.reader, "text", root.imagePath]
+
+        onExited: status => {
+            root.textLabel = status === 0 ? "Copied" : "No text"
+            textReset.restart()
+        }
+    }
+
+    Timer {
+        id: textReset
+        interval: 1600
+        onTriggered: root.textLabel = "Text"
+    }
 
     function run(command) {
         Quickshell.execDetached(command)
@@ -293,7 +342,7 @@ ShellRoot {
                     spacing: 6
 
                     Repeater {
-                        model: ["Copy", "Edit", "Open", "Delete"]
+                        model: root.actions
 
                         delegate: Rectangle {
                             required property string modelData
@@ -316,7 +365,9 @@ ShellRoot {
 
                                 text: modelData === "Copy" && root.copied
                                       ? "Copied"
-                                      : modelData
+                                      : modelData === "Text"
+                                        ? root.textLabel
+                                        : modelData
 
                                 color: modelData === "Copy" && root.copied
                                        ? "#a6c9ad"
@@ -356,6 +407,21 @@ ShellRoot {
 
                                         root.copied = true
                                         copyReset.restart()
+                                        break
+
+                                    case "Text":
+                                        root.textLabel = "Reading"
+                                        textReader.running = true
+                                        break
+
+                                    case "QR":
+                                        root.run([
+                                            root.reader,
+                                            "use-code",
+                                            root.code
+                                        ])
+
+                                        root.dismiss()
                                         break
 
                                     case "Edit":
@@ -536,6 +602,7 @@ ShellRoot {
             running: !hover.hovered
                      && !swipe.active
                      && swipe.offset === 0
+                     && !textReader.running
                      && !root.closing
                      && !entranceAnimation.running
 

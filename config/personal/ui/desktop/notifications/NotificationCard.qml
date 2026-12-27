@@ -53,6 +53,12 @@ Item {
     property string image: ""
     property string icon: ""
 
+    // The app's buttons. "default" is what a click on the card does.
+    property var buttons: []
+
+    // How far the card has been swiped to the right.
+    property real swiped: 0
+
     function takeSnapshot() {
         if (!notification)
             return
@@ -62,6 +68,55 @@ Item {
         body = notification.body || ""
         image = notification.image || ""
         icon = resolveIcon()
+
+        buttons = (notification.actions || [])
+            .filter(action => action.identifier !== "default" && action.text)
+            .slice(0, 3)
+            .map(action => ({
+                identifier: action.identifier,
+                text: action.text
+            }))
+    }
+
+    function release(velocity) {
+        if (swiped > 90 || (velocity > 500 && swiped > 12))
+            swipeOut.start()
+        else
+            settle.start()
+    }
+
+    NumberAnimation {
+        id: settle
+
+        target: root
+        property: "swiped"
+        to: 0
+
+        duration: 260
+        easing.type: Easing.OutBack
+        easing.overshoot: 1.1
+    }
+
+    NumberAnimation {
+        id: swipeOut
+
+        target: root
+        property: "swiped"
+        to: root.width + 40
+
+        duration: 180
+        easing.type: Easing.OutCubic
+
+        onFinished: {
+            if (root.entry)
+                root.engine.dismiss(root.entry.id)
+        }
+    }
+
+    Timer {
+        id: wheelEnd
+        interval: 140
+        onTriggered: root.release(0)
     }
 
     onNotificationChanged: takeSnapshot()
@@ -160,6 +215,8 @@ Item {
         id: card
 
         width: parent.width
+        x: root.swiped
+        opacity: 1 - Math.min(1, root.swiped / root.width) * 0.8
 
         implicitHeight: Math.max(48, content.implicitHeight + 20)
         height: implicitHeight
@@ -171,6 +228,55 @@ Item {
         border.color: root.critical
                       ? root.palette.danger
                       : root.palette.translucentBorder
+
+        MouseArea {
+            anchors.fill: parent
+
+            cursorShape: Qt.PointingHandCursor
+
+            onClicked: {
+                if (root.entry)
+                    root.engine.activate(root.entry.id)
+            }
+        }
+
+        DragHandler {
+            id: drag
+
+            target: null
+            yAxis.enabled: false
+            enabled: !swipeOut.running
+
+            onActiveTranslationChanged: {
+                if (active)
+                    root.swiped = Math.max(0, activeTranslation.x)
+            }
+
+            onActiveChanged: {
+                if (active)
+                    settle.stop()
+                else
+                    root.release(centroid.velocity.x)
+            }
+        }
+
+        // The same, with two fingers on a touchpad.
+        WheelHandler {
+            acceptedDevices: PointerDevice.TouchPad
+            orientation: Qt.Horizontal
+            target: null
+            enabled: !swipeOut.running
+
+            onWheel: event => {
+                settle.stop()
+                root.swiped = Math.max(
+                    0,
+                    root.swiped + (event.pixelDelta.x
+                                   || event.angleDelta.x / 4)
+                )
+                wheelEnd.restart()
+            }
+        }
 
         RowLayout {
             id: content
@@ -343,6 +449,66 @@ Item {
                     // Hold the pointer over a card to read the rest.
                     maximumLineCount: hover.hovered ? 6 : 2
                     elide: Text.ElideRight
+                }
+
+                Flow {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 6
+
+                    visible: root.buttons.length > 0
+                    spacing: 6
+
+                    Repeater {
+                        model: root.buttons
+
+                        delegate: Rectangle {
+                            id: button
+
+                            required property var modelData
+
+                            width: Math.min(140, buttonText.implicitWidth + 20)
+                            height: 24
+                            radius: 12
+
+                            color: buttonMouse.containsMouse
+                                   ? Qt.alpha(root.accentColor, 0.28)
+                                   : Qt.alpha(root.accentColor, 0.14)
+
+                            Text {
+                                id: buttonText
+
+                                anchors.centerIn: parent
+                                width: Math.min(implicitWidth, 120)
+
+                                text: button.modelData.text
+                                color: root.accentColor
+
+                                font.family: root.palette.fontFamily
+                                font.pixelSize: 11
+                                font.weight: Font.Medium
+
+                                textFormat: Text.PlainText
+                                elide: Text.ElideRight
+                            }
+
+                            MouseArea {
+                                id: buttonMouse
+
+                                anchors.fill: parent
+
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+
+                                onClicked: {
+                                    if (root.entry)
+                                        root.engine.runAction(
+                                            root.entry.id,
+                                            button.modelData.identifier
+                                        )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

@@ -14,19 +14,66 @@ PanelWindow {
 
     readonly property color ink: Shared.AdaptiveTheme.accent
 
-    // The selection, in this screen's coordinates. Before a drag it is just
-    // the pointer, so the threads meet there.
-    property point from: Qt.point(width / 2, height / 2)
-    property point to: from
+    property var windows: []
 
-    readonly property bool dragging: pointer.pressed
+    // The pointer, and where a drag began, in this screen's coordinates.
+    property point to: Qt.point(width / 2, height / 2)
+    property point from: to
 
-    readonly property real boxX: Math.min(from.x, to.x)
-    readonly property real boxY: Math.min(from.y, to.y)
-    readonly property real boxWidth: Math.abs(to.x - from.x)
-    readonly property real boxHeight: Math.abs(to.y - from.y)
+    property bool dragging: false
 
-    readonly property bool hasBox: dragging && boxWidth > 2 && boxHeight > 2
+    // The window under the pointer: a click captures it.
+    readonly property var target: {
+        if (dragging)
+            return null
+
+        const x = to.x + (screen?.x ?? 0)
+        const y = to.y + (screen?.y ?? 0)
+
+        const found = windows.find(
+            w => x >= w.x && x < w.x + w.w && y >= w.y && y < w.y + w.h
+        )
+
+        if (!found)
+            return null
+
+        const left = Math.max(0, found.x - (screen?.x ?? 0))
+        const top = Math.max(0, found.y - (screen?.y ?? 0))
+
+        return {
+            x: left,
+            y: top,
+            width: Math.min(width, found.x - (screen?.x ?? 0) + found.w) - left,
+            height: Math.min(height, found.y - (screen?.y ?? 0) + found.h) - top
+        }
+    }
+
+    // The area a release would capture. With neither a drag nor a window it
+    // is just the pointer, so the threads meet there.
+    readonly property rect area: dragging
+        ? Qt.rect(Math.min(from.x, to.x), Math.min(from.y, to.y),
+                  Math.abs(to.x - from.x), Math.abs(to.y - from.y))
+        : target
+          ? Qt.rect(target.x, target.y, target.width, target.height)
+          : Qt.rect(to.x, to.y, 0, 0)
+
+    readonly property bool hasBox: area.width > 2 && area.height > 2
+
+    // What is drawn. It glides from window to window, but a drag is exact.
+    property real boxX: area.x
+    property real boxY: area.y
+    property real boxWidth: area.width
+    property real boxHeight: area.height
+
+    component Glide: NumberAnimation {
+        duration: 170
+        easing.type: Easing.OutCubic
+    }
+
+    Behavior on boxX { enabled: !root.dragging; Glide {} }
+    Behavior on boxY { enabled: !root.dragging; Glide {} }
+    Behavior on boxWidth { enabled: !root.dragging; Glide {} }
+    Behavior on boxHeight { enabled: !root.dragging; Glide {} }
 
     // Trails the pointer on a spring, which makes the threads sway.
     property real lagX: to.x
@@ -241,6 +288,7 @@ PanelWindow {
 
             text: Math.round(root.boxWidth * ratio) + " × "
                   + Math.round(root.boxHeight * ratio)
+                  + (root.dragging ? "" : "   click to capture")
 
             color: "#f0f0f4"
             font.family: Shared.AdaptiveTheme.fontFamily
@@ -277,15 +325,17 @@ PanelWindow {
                 return
             }
 
-            root.from = clamp(mouse)
-            root.to = root.from
+            root.to = clamp(mouse)
+            root.from = root.to
         }
 
         onPositionChanged: mouse => {
             const point = clamp(mouse)
 
-            if (!pressed)
-                root.from = point
+            // A little slack, so an unsteady click still picks the window.
+            if ((mouse.buttons & Qt.LeftButton)
+                && Math.hypot(point.x - root.from.x, point.y - root.from.y) > 5)
+                root.dragging = true
 
             root.to = point
         }
@@ -294,17 +344,17 @@ PanelWindow {
             if (mouse.button !== Qt.LeftButton)
                 return
 
-            // A plain click selects nothing, so keep waiting.
-            if (root.boxWidth > 2 && root.boxHeight > 2) {
+            // On empty space a plain click selects nothing, so keep waiting.
+            if (root.hasBox) {
                 root.chosen(
-                    (root.screen?.x ?? 0) + root.boxX,
-                    (root.screen?.y ?? 0) + root.boxY,
-                    root.boxWidth,
-                    root.boxHeight
+                    (root.screen?.x ?? 0) + root.area.x,
+                    (root.screen?.y ?? 0) + root.area.y,
+                    root.area.width,
+                    root.area.height
                 )
-            } else {
-                root.from = root.to
             }
+
+            root.dragging = false
         }
     }
 }
