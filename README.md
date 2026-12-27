@@ -80,7 +80,7 @@ dots edit             open the config in your editor
 On CachyOS, or Arch with the CachyOS repositories:
 
 ```
-git clone <this repo> ~/cachyos-dotfiles
+git clone https://github.com/TaH00R/cachyos-dotfiles ~/cachyos-dotfiles
 ~/cachyos-dotfiles/install.sh
 ```
 
