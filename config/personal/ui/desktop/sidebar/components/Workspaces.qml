@@ -66,6 +66,10 @@ Rectangle {
                 "kitty",
                 "utilities-terminal"
             ],
+            "spotify-player": [
+                "spotify",
+                "spotify-client"
+            ],
             "spotify": [
                 "spotify",
                 "com.spotify.Client"

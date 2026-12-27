@@ -120,7 +120,7 @@ hl.layer_rule({
 
 hl.window_rule({
     match = {
-        class = "^(Spotify|spotify)$",
+        class = "^(Spotify|spotify|spotify-player)$",
     },
     workspace = "special:spotify silent",
 })

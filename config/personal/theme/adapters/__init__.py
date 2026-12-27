@@ -1,5 +1,6 @@
 from adapters import hyprland
 from adapters import kitty
+from adapters import music
 from adapters import rofi
 from adapters import gtk
 from adapters import qt
@@ -15,6 +16,7 @@ def apply_all(palette, mode, config):
 
     modules = {
         "hyprland": hyprland,
+        "music": music,
         "kitty": kitty,
         "rofi": rofi,
         "gtk": gtk,

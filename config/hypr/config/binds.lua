@@ -145,7 +145,6 @@ hl.bind(mainMod .. " + ALT + G", hl.dsp.workspace.toggle_special(), { descriptio
 hl.bind(mainMod .. " + M", hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/personal/scripts/ambient show"))
 
 hl.bind(mainMod .. " + T", hl.dsp.exec_cmd("kitty"), { description = "Terminal" })
-hl.bind(mainMod .. " + S", hl.dsp.exec_cmd("spotify-launcher"), { description = "Spotify" })
 hl.bind(mainMod .. " + D", hl.dsp.exec_cmd("discord"), { description = "Discord" })
 hl.bind(mainMod .. " + G", hl.dsp.exec_cmd("steam"), { description = "Steam" })
 hl.bind(mainMod .. " + W", hl.dsp.exec_cmd("brave --new-window"), { description = "Brave" })
@@ -159,8 +158,8 @@ hl.bind(mainMod .. " + A", hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/person
 
 hl.bind(
     "SUPER + S",
-    hl.dsp.workspace.toggle_special("spotify"),
-    { description = "Spotify workspace" }
+    hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/personal/scripts/music toggle"),
+    { description = "Music" }
 )
 
 hl.bind(

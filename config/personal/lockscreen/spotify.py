@@ -2,10 +2,30 @@ import subprocess
 import sys
 from html import escape
 
+def spotify():
+    """The Spotify player's name: the official app or spotify-player."""
+    try:
+        names = subprocess.run(
+            ["playerctl", "-l"],
+            capture_output=True,
+            text=True,
+            timeout=1
+        ).stdout.split()
+
+    except (OSError, subprocess.TimeoutExpired):
+        names = []
+
+    return next(
+        (name for name in names if "spotify" in name.lower()),
+        "spotify"
+    )
+
+PLAYER = spotify()
+
 def query(*args):
     try:
         result = subprocess.run(
-            ["playerctl", "--player=spotify", *args],
+            ["playerctl", "--player=" + PLAYER, *args],
             capture_output=True,
             text=True,
             timeout=1

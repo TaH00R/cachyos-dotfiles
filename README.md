@@ -11,7 +11,7 @@ My CachyOS desktop: Hyprland, a hand-written Quickshell interface, and colours t
 - **City:** a year of GitHub contributions, one building per day. The current streak glows coral.
 - **Terminal:** a real terminal, with system details that update in place.
 - **Session:** how long this session has run, and how much of it was active.
-- **Player:** Spotify, with controls.
+- **Player:** whatever Spotify is playing, with controls.
 
 The full design is in [DESIGN.md](config/personal/DESIGN.md).
 
@@ -33,6 +33,12 @@ The preview card can copy, edit, open or delete the picture. **Text** copies the
 
 Click a notification to open its app, use its buttons, or swipe it away.
 
+## Music
+
+`Super+S` shows or hides the music player. It is [spotify-player](https://github.com/aome510/spotify-player), a lightweight terminal player, in its own window with colours that follow the wallpaper while it plays.
+
+It needs Spotify Premium. Run `music login` once to connect your account. Until then, or after `music use official`, the same key opens the official app.
+
 ## Wallpapers and colours
 
 `Super+Shift+W` opens the wallpaper picker. The bar, terminal, launcher, lock screen, window borders, GTK and Qt apps all take their colours from the picture.
@@ -51,7 +57,7 @@ The project picker lists `~/projects`, newest first, with each one's branch and 
 
 | Keys | Action |
 |---|---|
-| `Super+S` / `D` / `G` | Spotify, Discord, Steam (press again to hide) |
+| `Super+S` / `D` / `G` | Music, Discord, Steam (press again to hide) |
 | `Super+Z` | Focus session: 25 minutes without notifications. Press again to stop |
 | `Super+Shift+C` | Pick a colour on screen and copy its hex code |
 | `Super+V` | Clipboard history |

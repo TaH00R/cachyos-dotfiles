@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# The music player: spotify-player in its own window, or the official app.
+#   music toggle            show or hide it, starting it if needed
+#   music run               start it and stay with it (used by the service)
+#   music login             log spotify-player in to Spotify
+#   music use APP           terminal, official or auto
+#   music status            which one is used
+
+set -euo pipefail
+
+choice_file="$HOME/.local/state/personal/music-app"
+credentials="${XDG_CACHE_HOME:-$HOME/.cache}/spotify-player/credentials.json"
+service="personal-spotify.service"
+
+# Without a choice: spotify-player once it is installed and logged in.
+app() {
+    local choice="auto"
+    [[ ! -f "$choice_file" ]] || choice=$(<"$choice_file")
+
+    case "$choice" in
+        terminal|official) echo "$choice" ;;
+        *)
+            if command -v spotify_player >/dev/null && [[ -s "$credentials" ]]; then
+                echo terminal
+            else
+                echo official
+            fi
+            ;;
+    esac
+}
+
+case "${1:-toggle}" in
+    run)
+        if [[ "$(app)" == "terminal" ]]; then
+            exec kitty --class spotify-player --title Music \
+                --config "$HOME/.config/spotify-player/kitty.conf" spotify_player
+        fi
+        exec spotify-launcher
+        ;;
+
+    toggle)
+        # Started as a service, so it outlives whatever launched it.
+        systemctl --user is-active --quiet "$service" || systemctl --user start "$service"
+        hyprctl dispatch 'hl.dsp.workspace.toggle_special("spotify")' >/dev/null
+        ;;
+
+    login)
+        spotify_player authenticate
+        echo "Logged in. Switching over..."
+        systemctl --user restart "$service"
+        ;;
+
+    use)
+        [[ "${2:-}" =~ ^(terminal|official|auto)$ ]] || { echo "Usage: music use {terminal|official|auto}" >&2; exit 1; }
+        mkdir -p "$(dirname "$choice_file")"
+        echo "$2" > "$choice_file"
+        systemctl --user restart "$service"
+        echo "Now using: $(app)"
+        ;;
+
+    status)
+        echo "Using: $(app)"
+        ;;
+
+    *)
+        echo "Usage: music {toggle|run|login|use APP|status}" >&2
+        exit 1
+        ;;
+esac

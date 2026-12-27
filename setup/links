@@ -2,6 +2,7 @@
 config/personal                               .config/personal
 config/hypr                                   .config/hypr
 config/kitty                                  .config/kitty
+config/spotify-player                         .config/spotify-player
 config/uwsm                                   .config/uwsm
 config/systemd/user                           .config/systemd/user
 config/zsh/.zshrc                             .config/zsh/.zshrc

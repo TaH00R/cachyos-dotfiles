@@ -1,12 +1,12 @@
 [Unit]
-Description=Personal Spotify Client
+Description=Personal Music Player
 PartOf=graphical-session.target
 StartLimitIntervalSec=120
 StartLimitBurst=5
 
 [Service]
 Type=exec
-ExecStart=/usr/bin/spotify-launcher
+ExecStart=%h/.config/personal/scripts/music run
 Restart=on-failure
 RestartSec=10
 Slice=app.slice

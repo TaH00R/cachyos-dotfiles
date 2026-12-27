@@ -1,0 +1,31 @@
+# Only terminal colours here. What they look like comes from
+# ~/.config/personal/theme/music.conf, which the theme engine writes from the
+# wallpaper, so the player recolours while it is running.
+[[themes]]
+name = "adaptive"
+
+[themes.component_style]
+block_title = { fg = "Blue", modifiers = ["Bold"] }
+border = { fg = "BrightBlack" }
+
+playback_status = { fg = "Blue", modifiers = ["Bold"] }
+playback_track = { fg = "BrightWhite", modifiers = ["Bold"] }
+playback_artists = { fg = "Cyan" }
+playback_album = { fg = "White", modifiers = ["Italic"] }
+playback_genres = { fg = "Magenta" }
+playback_metadata = { fg = "Magenta" }
+playback_progress_bar = { fg = "Blue" }
+playback_progress_bar_unfilled = { fg = "BrightBlack" }
+
+current_playing = { fg = "Blue", modifiers = ["Bold"] }
+selection = { bg = "Black", fg = "BrightWhite", modifiers = ["Bold"] }
+secondary_row = {}
+table_header = { fg = "Magenta" }
+page_desc = { fg = "BrightWhite", modifiers = ["Bold"] }
+playlist_desc = { fg = "White" }
+like = { fg = "Red" }
+
+lyrics_played = { fg = "Magenta" }
+lyrics_playing = { fg = "Blue", modifiers = ["Bold"] }
+
+visualization = { low = "BrightBlue", mid = "BrightCyan", high = "BrightMagenta" }
