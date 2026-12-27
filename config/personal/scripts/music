@@ -9,8 +9,12 @@
 set -euo pipefail
 
 choice_file="$HOME/.local/state/personal/music-app"
-credentials="${XDG_CACHE_HOME:-$HOME/.cache}/spotify-player/credentials.json"
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/spotify-player"
 service="personal-spotify.service"
+
+logged_in() {
+    compgen -G "$cache/*_token.json" >/dev/null
+}
 
 # Without a choice: spotify-player once it is installed and logged in.
 app() {
@@ -20,7 +24,7 @@ app() {
     case "$choice" in
         terminal|official) echo "$choice" ;;
         *)
-            if command -v spotify_player >/dev/null && [[ -s "$credentials" ]]; then
+            if command -v spotify_player >/dev/null && logged_in; then
                 echo terminal
             else
                 echo official
@@ -45,9 +49,25 @@ case "${1:-toggle}" in
         ;;
 
     login)
-        spotify_player authenticate
-        echo "Logged in. Switching over..."
+        if [[ -n "$(ss -Hltn 'sport = :8989')" ]]; then
+            echo "Another login is still waiting. Press Ctrl+C in its terminal, then try again." >&2
+            exit 1
+        fi
+
+        # Two logins with different return addresses. Up to 0.25.2 the player
+        # uses one address for both, and Spotify refuses it for the first:
+        # https://github.com/aome510/spotify-player/issues/1114
+        # So do the first alone; the player asks for the second as it starts.
+        echo "Step 1 of 2: approve access in your browser."
+        spotify_player -o login_redirect_uri=http://127.0.0.1:8989/ncspot_login \
+            -o enable_streaming=Never authenticate
+
+        logged_in || { echo "That login did not finish. Run music login again." >&2; exit 1; }
+
+        echo "Step 2 of 2: the player is opening and will ask once more."
         systemctl --user restart "$service"
+        sleep 1.5
+        hyprctl dispatch 'hl.dsp.workspace.toggle_special("spotify")' >/dev/null
         ;;
 
     use)
