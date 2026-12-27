@@ -104,3 +104,15 @@ A few things are specific to my setup:
 | `config/systemd/user` | Background services |
 | `bin` | `dots`, `cache-clean` (weekly cache tidy) and `tmp-clean` |
 | `setup` | Lists of links, packages and services |
+
+## Licence
+
+My own work here is under the [MIT licence](LICENSE), so use whatever you like. These parts came from other projects and are not covered by it:
+
+| Files | From | Licence |
+|---|---|---|
+| `config/uwsm/env`, `config/uwsm/env-hyprland`, `config/uwsm/env.d/01-gpu.sh`, `config/zsh/user.zsh` | [HyDE](https://github.com/HyDE-Project/HyDE) | [GPL-3.0](LICENSES/GPL-3.0.txt) |
+| The base of `config/hypr` | [CachyOS](https://github.com/CachyOS/cachyos-hypr-noctalia) | None stated |
+| Instrument Sans and Sometype Mono, in `config/personal/ui/ambient/fonts` | Their authors | SIL Open Font License, included beside the fonts |
+
+The CachyOS logo and the artwork in the screenshots belong to their owners.
