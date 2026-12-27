@@ -35,7 +35,20 @@ Click a notification to open its app, use its buttons, or swipe it away.
 
 ## Music
 
-`Super+S` shows or hides the music player. It is [spotify-player](https://github.com/aome510/spotify-player), a lightweight terminal player, in its own window with colours that follow the wallpaper while it plays.
+`Super+S` opens the music panel. Behind it is [spotify-player](https://github.com/aome510/spotify-player), a lightweight terminal player, in its own window with colours that follow the wallpaper while it plays.
+
+| Keys | Action |
+|---|---|
+| `Super+S` | Music panel: lyrics on the left, controls and playlists in the middle, queue on the right. Pick a playlist and it plays on shuffle |
+| `Super+Shift+P` | Your playlists, in the full player. Press again to hide it |
+| `Super+R` | Shuffle again: a new order, without stopping the current song |
+| `Super+Shift+Q` | Queue |
+| `Super+Shift+L` | Lyrics |
+| `L` in the player | Liked songs |
+
+![The music panel: lyrics with the current line glowing, playback controls and playlists, and the queue](screenshots/music.webp)
+
+The lyrics follow the song when timed ones exist. They come from [LRCLIB](https://lrclib.net), which is sent the title and artist of the song.
 
 It needs Spotify Premium. Run `music login` once to connect your account. Until then, or after `music use official`, the same key opens the official app.
 
@@ -57,7 +70,7 @@ The project picker lists `~/projects`, newest first, with each one's branch and 
 
 | Keys | Action |
 |---|---|
-| `Super+S` / `D` / `G` | Music, Discord, Steam (press again to hide) |
+| `Super+D` / `G` | Discord, Steam (press again to hide) |
 | `Super+Z` | Focus session: 25 minutes without notifications. Press again to stop |
 | `Super+Shift+C` | Pick a colour on screen and copy its hex code |
 | `Super+V` | Clipboard history |

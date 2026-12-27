@@ -9,6 +9,7 @@ import "clipboard" as Clipboard
 import "switcher" as Switcher
 import "wallpaper" as Wallpaper
 import "snap" as Snap
+import "music" as Music
 
 ShellRoot {
     id: root
@@ -39,6 +40,10 @@ ShellRoot {
 
     Snap.SnapModule {
         id: snap
+    }
+
+    Music.MusicModule {
+        id: music
     }
 
     IpcHandler {

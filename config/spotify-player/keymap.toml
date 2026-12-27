@@ -1,0 +1,31 @@
+[[keymaps]]
+command = "LikedTrackPage"
+key_sequence = "L"
+
+[[keymaps]]
+command = "Queue"
+key_sequence = "Q"
+
+# Pressed by "music queue", "music lyrics" and "music liked". Function keys,
+# so they still work while you are typing in the search box.
+[[keymaps]]
+command = "Queue"
+key_sequence = "f6"
+
+[[keymaps]]
+command = "LyricsPage"
+key_sequence = "f7"
+
+[[keymaps]]
+command = "LikedTrackPage"
+key_sequence = "f8"
+
+# Pressed by "music sync".
+[[keymaps]]
+command = "RefreshPlayback"
+key_sequence = "f9"
+
+# Pressed by "music library".
+[[keymaps]]
+command = "LibraryPage"
+key_sequence = "f10"

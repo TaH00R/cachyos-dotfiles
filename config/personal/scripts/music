@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # The music player: spotify-player in its own window, or the official app.
 #   music toggle            show or hide it, starting it if needed
+#   music menu              the music panel: lyrics, controls, playlists, queue
+#   music reshuffle         new random order; the current song keeps playing
+#   music library           show or hide the player on your playlists
+#   music queue|lyrics|liked  show that page
+#   music here              move the music to this PC
 #   music run               start it and stay with it (used by the service)
 #   music login             log spotify-player in to Spotify
 #   music use APP           terminal, official or auto
@@ -11,6 +16,9 @@ set -euo pipefail
 choice_file="$HOME/.local/state/personal/music-app"
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/spotify-player"
 service="personal-spotify.service"
+socket="unix:${XDG_RUNTIME_DIR:-/tmp}/personal-music-kitty"
+device="CachyOS"
+rofi_theme="$HOME/.config/personal/ui/launcher/launcher.rasi"
 
 logged_in() {
     compgen -G "$cache/*_token.json" >/dev/null
@@ -33,10 +41,217 @@ app() {
     esac
 }
 
+say() {
+    notify-send -a Music -h boolean:transient:true -t 2500 "$@"
+}
+
+# A command sent before the player is listening starts a second, temporary
+# player that takes its port, and every command after that is slow.
+listening() {
+    [[ -n "$(ss -Hlun 'sport = :8789')" ]]
+}
+
+need_terminal() {
+    if [[ "$(app)" != "terminal" ]]; then
+        say "This needs spotify-player" "Run: music login"
+        exit 1
+    fi
+
+    if ! systemctl --user is-active --quiet "$service"; then
+        systemctl --user start "$service"
+    fi
+
+    # Until the player answers, there is nothing to send commands to.
+    for _ in {1..40}; do
+        ! listening || return 0
+        sleep 0.25
+    done
+
+    say "The music player did not start"
+    exit 1
+}
+
+visible() {
+    [[ "$(hyprctl monitors -j | jq -r '.[] | select(.focused) | .specialWorkspace.name')" == "special:spotify" ]]
+}
+
+show() {
+    visible || hyprctl dispatch 'hl.dsp.workspace.toggle_special("spotify")' >/dev/null
+}
+
+playback() {
+    timeout 4 spotify_player get key playback 2>/dev/null || echo null
+}
+
+# With nothing playing anywhere, Spotify needs to be told where to play.
+need_device() {
+    [[ "$(playback | jq -r '.device.name // empty')" != "" ]] || use_here
+}
+
+use_here() {
+    timeout 10 spotify_player connect --name "$device" >/dev/null
+    sleep 1
+}
+
+# Start a playlist (by id) or "liked" in random order.
+shuffle_play() {
+    need_device
+
+    if [[ "$1" == "liked" ]]; then
+        timeout 15 spotify_player playback start liked --random --limit 200 >/dev/null
+        return
+    fi
+
+    timeout 15 spotify_player playback start context playlist --id "$1" --shuffle >/dev/null
+
+    # Shuffle only applies once the playlist has started, on its first song.
+    # Skip ahead, so it doesn't open with the same one every time.
+    sleep 0.8
+    timeout 5 spotify_player playback next >/dev/null
+}
+
+# Ask Spotify what is really playing, rather than trust what the player last saw.
+refresh() {
+    kitten @ --to "$socket" send-key f9 2>/dev/null
+}
+
+# Shuffle can only be flipped, and the player decides which way from what it
+# last saw. So check first, and wait for Spotify to confirm.
+shuffle_is() {
+    [[ "$(playback | jq -r .shuffle_state)" == "$1" ]] || return 1
+
+    # Just after a change Spotify can still give the old answer, so ask twice.
+    refresh
+    sleep 0.5
+    [[ "$(playback | jq -r .shuffle_state)" == "$1" ]]
+}
+
+set_shuffle() {
+    local want="$1"
+    refresh
+    sleep 0.7
+
+    for _ in 1 2; do
+        shuffle_is "$want" && return
+        timeout 5 spotify_player playback shuffle >/dev/null
+
+        for _ in {1..6}; do
+            sleep 0.5
+            refresh
+            sleep 0.3
+            shuffle_is "$want" && return
+        done
+    done
+    return 1
+}
+
+reshuffle() {
+    local state
+
+    # A second press while this one is working would undo it.
+    exec 9> "$XDG_RUNTIME_DIR/personal-music-shuffle.lock"
+    flock -n 9 || exit 0
+
+    state=$(playback)
+
+    if [[ "$(jq -r '.item.name // empty' <<< "$state")" == "" ]]; then
+        say "Nothing is playing" "Pick a playlist with Super+S"
+        exit 0
+    fi
+
+    # Off and on again makes a new order and leaves the current song alone.
+    if set_shuffle false && set_shuffle true; then
+        say "Shuffled again" "New order after this song"
+    else
+        say "Could not shuffle again" "Spotify did not confirm it. Try once more."
+        exit 1
+    fi
+}
+
+# The lyrics as {synced, lines: [{at, text}]}, with times in seconds.
+# The player's own command leaves the times out, so they come from lrclib.net,
+# which is sent the song's title and artist. Without them, plain lyrics.
+lyric_lines() {
+    local song title artist seconds found
+    song=$(playback)
+    title=$(jq -r '.item.name // empty' <<< "$song")
+    artist=$(jq -r '.item.artists[0].name // empty' <<< "$song")
+    seconds=$(jq -r '(.item.duration_ms // 0) / 1000' <<< "$song")
+    [[ -n "$title" ]] || return 1
+
+    found=$(curl -sfG -m 8 -A "music-panel" "https://lrclib.net/api/search" \
+        --data-urlencode "track_name=$title" --data-urlencode "artist_name=$artist" \
+        | jq -ce --argjson seconds "$seconds" '
+            [.[] | select(.syncedLyrics) | . + {off: ((.duration - $seconds) | fabs)}
+                 | select(.off <= 3)] | min_by(.off) | select(.)
+            | {synced: true, lines: [.syncedLyrics | split("\n")[]
+                | capture("^\\[(?<m>[0-9]+):(?<s>[0-9.]+)\\] *(?<text>.*)$")
+                | {at: ((.m | tonumber) * 60 + (.s | tonumber)), text}]}' 2>/dev/null)
+
+    if [[ -n "$found" ]]; then
+        printf '%s\n' "$found"
+        return
+    fi
+
+    # The first line repeats the song and artist.
+    timeout 10 spotify_player lyrics 2>/dev/null | tail -n +3 \
+        | jq -Rsc '{synced: false, lines: [rtrimstr("\n") | select(. != "") | split("\n")[] | {at: 0, text: .}]}'
+}
+
+# The next songs. The player sends this in pieces and sometimes loses one,
+# so a broken answer is asked for again.
+queue_list() {
+    local list
+    for _ in {1..6}; do
+        if list=$(timeout 5 spotify_player get key queue 2>/dev/null | jq -ce '[.queue[]
+                | {name, artist: ([.artists[]?.name] | join(", ")),
+                   art: ((.album.images // []) | min_by(.width // 0) | .url // "")}]' 2>/dev/null); then
+            printf '%s\n' "$list"
+            return
+        fi
+        sleep 0.4
+    done
+    return 1
+}
+
+# A plain list, for when the desktop shell isn't running.
+simple_menu() {
+    local state playlists choice
+    local -a labels=() actions=()
+
+    state=$(playback)
+    playlists=$(timeout 10 spotify_player get key user-playlists 2>/dev/null) || playlists="[]"
+
+    if [[ "$(jq -r '.item.name // empty' <<< "$state")" != "" ]]; then
+        labels+=("Shuffle again"); actions+=("reshuffle")
+    fi
+    labels+=("Queue" "Lyrics"); actions+=("queue" "lyrics")
+    if [[ "$(jq -r --arg here "$device" '(.device.name // $here) != $here' <<< "$state")" == "true" ]]; then
+        labels+=("Play on this PC"); actions+=("here")
+    fi
+    labels+=("Liked songs"); actions+=("play:liked")
+
+    while IFS=$'\t' read -r id name; do
+        labels+=("$name"); actions+=("play:$id")
+    done < <(jq -r '.[] | select(.id and .name) | [.id, .name] | @tsv' <<< "$playlists")
+
+    choice=$(printf '%s\n' "${labels[@]}" | rofi -no-config -dmenu -i -format i -p Music \
+        -theme "$rofi_theme" -theme-str 'entry { placeholder: "Shuffle a playlist..."; }') || exit 0
+    [[ "$choice" =~ ^[0-9]+$ ]] || exit 0
+
+    case "${actions[$choice]}" in
+        play:*)
+            if shuffle_play "${actions[$choice]#play:}"; then say "Shuffling" "${labels[$choice]}"
+            else say "Could not start ${labels[$choice]}"; fi
+            ;;
+        *) "$0" "${actions[$choice]}" ;;
+    esac
+}
+
 case "${1:-toggle}" in
     run)
         if [[ "$(app)" == "terminal" ]]; then
-            exec kitty --class spotify-player --title Music \
+            exec kitty --class spotify-player --title Music --listen-on "$socket" \
                 --config "$HOME/.config/spotify-player/kitty.conf" spotify_player
         fi
         exec spotify-launcher
@@ -46,6 +261,77 @@ case "${1:-toggle}" in
         # Started as a service, so it outlives whatever launched it.
         systemctl --user is-active --quiet "$service" || systemctl --user start "$service"
         hyprctl dispatch 'hl.dsp.workspace.toggle_special("spotify")' >/dev/null
+        ;;
+
+    # For the ambient card: "state", "shuffle" and "repeat", only when ready.
+    state)
+        listening || exit 1
+        playback
+        ;;
+
+    # Ask Spotify what is really playing. The player can miss a change made
+    # on another device, such as a phone.
+    sync)
+        listening && kitten @ --to "$socket" send-key f9
+        ;;
+
+    # For the music panel.
+    queue-list)
+        listening && queue_list
+        ;;
+
+    playlists)
+        listening || exit 1
+        timeout 10 spotify_player get key user-playlists 2>/dev/null \
+            | jq -c '[.[] | select(.id and .name) | {id, name, owner: (.owner[0] // "")}]'
+        ;;
+
+    words)
+        listening || exit 1
+        lyric_lines
+        ;;
+
+    play)
+        [[ "${2:-}" =~ ^(liked|[A-Za-z0-9]{10,40})$ ]] || exit 1
+        need_terminal
+        shuffle_play "$2" || { say "Could not start that playlist"; exit 1; }
+        ;;
+
+    shuffle|repeat)
+        listening || exit 1
+        timeout 5 spotify_player playback "$1" >/dev/null
+        ;;
+
+    menu)
+        # The official app has no panel, so just show its window.
+        [[ "$(app)" == "terminal" ]] || exec "$0" toggle
+        need_terminal
+        timeout 3 quickshell -p "$HOME/.config/personal/ui/desktop/shell.qml" \
+            ipc call music toggle >/dev/null 2>&1 || simple_menu
+        ;;
+
+    reshuffle)
+        need_terminal
+        reshuffle
+        ;;
+
+    here)
+        need_terminal
+        use_here
+        ;;
+
+    library|queue|lyrics|liked)
+        [[ "$1" != "library" || "$(app)" == "terminal" ]] || exec "$0" toggle
+        need_terminal
+        if [[ "$1" == "library" ]] && visible; then
+            exec "$0" toggle
+        fi
+        case "$1" in library) key=f10 ;; queue) key=f6 ;; lyrics) key=f7 ;; liked) key=f8 ;; esac
+        show
+        # Apart, or the two would read as one Alt shortcut. Esc closes pop-ups.
+        kitten @ --to "$socket" send-key escape
+        sleep 0.1
+        kitten @ --to "$socket" send-key "$key"
         ;;
 
     login)
@@ -86,7 +372,7 @@ case "${1:-toggle}" in
         ;;
 
     *)
-        echo "Usage: music {toggle|run|login|use APP|status}" >&2
+        echo "Usage: music {toggle|menu|library|reshuffle|queue|lyrics|liked|here|run|login|use APP|status}" >&2
         exit 1
         ;;
 esac

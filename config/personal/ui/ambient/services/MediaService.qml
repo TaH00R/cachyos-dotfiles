@@ -52,6 +52,9 @@ Item {
     readonly property bool usesCommand:
         (player?.dbusName ?? "").toLowerCase().includes("spotify_player")
 
+    readonly property string musicScript:
+        Quickshell.env("HOME") + "/.config/personal/scripts/music"
+
     property bool commandShuffle: false
     property string commandRepeat: "off"
 
@@ -59,7 +62,7 @@ Item {
         if (command.running)
             return
 
-        command.command = ["spotify_player", "playback", name]
+        command.command = [musicScript, name]
         command.running = true
     }
 
@@ -94,10 +97,27 @@ Item {
         onTriggered: root.readState()
     }
 
+    // Past its end, the song has changed on another device without the
+    // player noticing, so have it ask Spotify.
+    Timer {
+        interval: 10000
+        repeat: true
+        running: root.active && root.usesCommand && root.playing
+        onTriggered: {
+            if (root.duration > 0 && root.position > root.duration + 2)
+                syncer.running = true
+        }
+    }
+
+    Process {
+        id: syncer
+        command: [root.musicScript, "sync"]
+    }
+
     Process {
         id: stateReader
 
-        command: ["timeout", "3", "spotify_player", "get", "key", "playback"]
+        command: [root.musicScript, "state"]
 
         stdout: StdioCollector {
             onStreamFinished: {

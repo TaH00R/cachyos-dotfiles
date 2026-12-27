@@ -158,8 +158,8 @@ hl.bind(mainMod .. " + A", hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/person
 
 hl.bind(
     "SUPER + S",
-    hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/personal/scripts/music toggle"),
-    { description = "Music" }
+    hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/personal/scripts/music menu"),
+    { description = "Music panel" }
 )
 
 hl.bind(
