@@ -1,0 +1,106 @@
+# cachyos-dotfiles
+
+My CachyOS desktop: Hyprland, a hand-written Quickshell interface, and colours that follow the wallpaper. Everything lives in this one repo and is linked into place.
+
+![The ambient workspace: a year of GitHub contributions as a city at night, with a terminal, session tracker, clock and Spotify player](screenshots/ambient.webp)
+
+## Ambient workspace
+
+`Super+A` opens a home screen made of live tiles.
+
+- **City:** a year of GitHub contributions, one building per day. The current streak glows coral.
+- **Terminal:** a real terminal, with system details that update in place.
+- **Session:** how long this session has run, and how much of it was active.
+- **Player:** Spotify, with controls.
+
+The full design is in [DESIGN.md](config/personal/DESIGN.md).
+
+## Screenshots
+
+`Print` freezes the screen and ties threads from its corners to your pointer.
+
+- **Click a window** to capture just that window.
+- **Drag** to capture any area.
+- `Esc` or right-click cancels.
+
+![The screenshot selector, with threads running from the screen corners to the selected window](screenshots/selector.webp)
+
+The preview card can copy, edit, open or delete the picture. **Text** copies the words in it, and **QR** appears when there is a code to open. Swipe the card right to dismiss it.
+
+| Preview card | Notifications |
+|---|---|
+| ![Preview card](screenshots/preview-card.webp) | ![Notifications with buttons](screenshots/notifications.webp) |
+
+Click a notification to open its app, use its buttons, or swipe it away.
+
+## Wallpapers and colours
+
+`Super+Shift+W` opens the wallpaper picker. The bar, terminal, launcher, lock screen, window borders, GTK and Qt apps all take their colours from the picture.
+
+![The wallpaper picker, showing the generated palette](screenshots/wallpaper.webp)
+
+## Launchers
+
+| Apps: tap `Super` | Projects: `Super+O` | Shortcuts: `Super+/` |
+|---|---|---|
+| ![App launcher](screenshots/launcher.webp) | ![Project picker](screenshots/projects.webp) | ![Shortcut list](screenshots/shortcuts.webp) |
+
+The project picker lists `~/projects`, newest first, with each one's branch and unsaved files. `Enter` opens the editor and a terminal there; `Alt+Enter` opens only the terminal.
+
+## Shortcuts worth knowing
+
+| Keys | Action |
+|---|---|
+| `Super+S` / `D` / `G` | Spotify, Discord, Steam (press again to hide) |
+| `Super+Z` | Focus session: 25 minutes without notifications. Press again to stop |
+| `Super+Shift+C` | Pick a colour on screen and copy its hex code |
+| `Super+V` | Clipboard history |
+| `Super+N` | Notification centre |
+| `Super+L` | Lock |
+| `Alt+Tab` | Window switcher |
+
+For another length of focus session, run `focus 50`. `focus status` shows the time left.
+
+## The `dots` command
+
+The files in `~/.config` are links into this repo, so edit them wherever you like and then save.
+
+```
+dots status           what changed since the last save
+dots save [MESSAGE]   save everything
+dots undo             go back to the last save (keeps your changes in a stash)
+dots log              earlier saves
+dots doctor           check links, services, tools and the desktop shell
+dots reload           restart the desktop shell and Hyprland's config
+dots edit             open the config in your editor
+```
+
+## Install
+
+On CachyOS, or Arch with the CachyOS repositories:
+
+```
+git clone <this repo> ~/cachyos-dotfiles
+~/cachyos-dotfiles/install.sh
+```
+
+This installs [the packages](setup/packages), links the config and turns on the services. Existing files are moved aside, never overwritten.
+
+A few things are specific to my setup:
+
+- The shell setup expects [HyDE](https://github.com/HyDE-Project/HyDE)'s zsh files. Without them, `~/.zshrc` needs its own loader.
+- The city needs `gh auth login`.
+- Brave, VS Code and JetBrains Toolbox have shortcuts but are not installed for you.
+- Wallpapers are not included. Put yours in `~/Pictures/Wallpapers`.
+
+## Layout
+
+| Folder | What is in it |
+|---|---|
+| `config/personal/ui` | The interface: `desktop` (bar, notifications, clipboard, switcher, wallpapers, screenshot selector), `ambient`, `snap` (preview card) and `launcher` |
+| `config/personal/scripts` | The commands behind the shortcuts |
+| `config/personal/theme` | Turns a wallpaper into a palette and applies it |
+| `config/hypr` | Hyprland, in Lua |
+| `config/systemd/user` | Background services |
+| `bin` | `dots`, `cache-clean` (weekly cache tidy) and `tmp-clean` |
+| `setup` | Lists of links, packages and services |

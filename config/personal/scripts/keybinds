@@ -61,7 +61,11 @@ subprocess.run(
         "-i",
         "-p", "Keyboard shortcuts",
         "-theme",
-        "~/.config/personal/ui/launcher/launcher.rasi"
+        "~/.config/personal/ui/launcher/launcher.rasi",
+        "-theme-str",
+        'entry { placeholder: "Search shortcuts..."; }',
+        "-theme-str",
+        'element-text { font: "CaskaydiaCove Nerd Font Mono 10"; }'
     ],
     input="\n".join(sorted(rows)),
     text=True,

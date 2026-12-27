@@ -35,7 +35,8 @@ fi
 status=0
 choice=$(for folder in "${folders[@]}"; do describe "$folder"; done \
     | rofi -no-config -dmenu -i -format i -p "Projects" \
-        -kb-accept-alt "" -kb-custom-1 "Alt+Return" -theme "$theme") || status=$?
+        -kb-accept-alt "" -kb-custom-1 "Alt+Return" -theme "$theme" \
+        -theme-str 'entry { placeholder: "Open a project...   Alt+Enter: terminal only"; }') || status=$?
 
 [[ "$choice" =~ ^[0-9]+$ ]] || exit 0
 [[ "$status" -eq 0 || "$status" -eq 10 ]] || exit 0
