@@ -59,8 +59,11 @@ case "${1:-toggle}" in
         # https://github.com/aome510/spotify-player/issues/1114
         # So do the first alone; the player asks for the second as it starts.
         echo "Step 1 of 2: approve access in your browser."
+        # Any command asks for just this login; "authenticate" would run both.
+        # It then stops for want of the second one, which is expected.
+        rm -f -- "$cache"/*_token.json
         spotify_player -o login_redirect_uri=http://127.0.0.1:8989/ncspot_login \
-            -o enable_streaming=Never authenticate
+            get key playback 2>/dev/null || true
 
         logged_in || { echo "That login did not finish. Run music login again." >&2; exit 1; }
 
