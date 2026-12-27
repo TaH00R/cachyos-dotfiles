@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+theme="$HOME/.config/personal/ui/launcher/launcher.rasi"
+
+if pgrep -x -u "$(id -u)" rofi >/dev/null; then
+    pkill -x -u "$(id -u)" rofi
+    exit 0
+fi
+
+exec rofi \
+    -no-config \
+    -show drun \
+    -show-icons \
+    -theme "$theme"

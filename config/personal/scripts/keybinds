@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+
+import json
+import subprocess
+
+MODIFIERS = {
+    64: "Win",
+    1: "Shift",
+    4: "Ctrl",
+    8: "Alt"
+}
+
+bindings = json.loads(
+    subprocess.check_output(
+        ["hyprctl", "binds", "-j"],
+        text=True
+    )
+)
+
+rows = set()
+
+for bind in bindings:
+    description = bind.get("description", "")
+
+    if not description:
+        continue
+
+    mask = bind.get("modmask", 0)
+
+    keys = [
+        name
+        for bit, name in MODIFIERS.items()
+        if mask & bit
+    ]
+
+    key = bind.get("key", "")
+    code = bind.get("keycode", 0)
+
+    if not key:
+        if 10 <= code <= 19:
+            key = str((code - 9) % 10)
+        else:
+            key = f"Key {code}"
+
+    keys.append(key)
+
+    shortcut = " + ".join(keys)
+    rows.add(f"{shortcut:<30} {description}")
+
+rows.update({
+    "Touchpad: 3 fingers            Switch workspace",
+    "Touchpad: 4 fingers            Resize window",
+    "Touchpad: 2 fingers            Natural scrolling",
+    "Fn + F12                       Capture screenshot"
+})
+
+subprocess.run(
+    [
+        "rofi",
+        "-dmenu",
+        "-i",
+        "-p", "Keyboard shortcuts",
+        "-theme",
+        "~/.config/personal/ui/launcher/launcher.rasi"
+    ],
+    input="\n".join(sorted(rows)),
+    text=True,
+    stdout=subprocess.DEVNULL
+)

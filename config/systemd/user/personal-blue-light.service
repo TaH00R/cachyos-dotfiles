@@ -1,0 +1,13 @@
+[Unit]
+Description=Personal Blue Light Filter
+PartOf=graphical-session.target
+After=graphical-session-pre.target
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/hyprsunset
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

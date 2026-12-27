@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# The ambient terminal: your shell, in its own kitty with the ambient look.
+
+root="$HOME/.config/personal/ambient"
+terminal="$root/terminal"
+settings="$HOME/.local/state/personal/ambient/settings.json"
+
+unit=$("$root/geometry.py" unit)
+
+# kitty measures in points: 0.75 pt to a logical px.
+points() { awk -v px="$1" -v unit="$unit" 'BEGIN { printf "%.3f", px * unit * 0.75 }'; }
+
+blink=0.55
+grep -qs '"reducedMotion": *true' "$settings" && blink=0
+
+export FONTCONFIG_FILE="$terminal/fonts.conf"
+export ZDOTDIR="$terminal"
+
+exec kitty \
+    --class ambient-art \
+    --title "AMBIENT — Terminal" \
+    --directory "$HOME" \
+    --listen-on "unix:$XDG_RUNTIME_DIR/personal-ambient-kitty" \
+    --config "$HOME/.config/kitty/kitty.conf" \
+    --config "$terminal/kitty.conf" \
+    -o "font_size=$(points 18)" \
+    -o "window_padding_width=$(points 20) $(points 28) 0 $(points 28)" \
+    -o "cursor_blink_interval=$blink" \
+    zsh

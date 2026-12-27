@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+base="$HOME/.config/personal/theme"
+state="$HOME/.local/state/personal/theme/theme.json"
+
+case "${1:-status}" in
+    auto|light|dark)
+        python3 "$base/engine.py" --mode "$1" > /dev/null
+
+        python3 - "$base/config.json" "$1" <<'PY'
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+path = Path(sys.argv[1])
+data = json.loads(path.read_text())
+data["mode"] = sys.argv[2]
+
+with tempfile.NamedTemporaryFile(
+    mode="w",
+    dir=path.parent,
+    delete=False
+) as file:
+    json.dump(data, file, indent=4)
+    file.write("\n")
+    temporary = file.name
+
+os.replace(temporary, path)
+PY
+
+        echo "Appearance preference: $1"
+        ;;
+
+    status)
+        jq '{
+            wallpaper,
+            mode,
+            preference,
+            generationMs,
+            accent: .palette.accent
+        }' "$state"
+        ;;
+
+    palette)
+        jq '.palette' "$state"
+        ;;
+
+    restore)
+        exec python3 "$base/restore.py"
+        ;;
+
+    borders)
+        exec python3 "$base/restore.py" --borders-only
+        ;;
+
+    regenerate)
+        exec python3 "$base/engine.py"
+        ;;
+
+    *)
+        echo "Usage: theme {auto|light|dark|status|palette|restore|borders|regenerate}"
+        exit 1
+        ;;
+esac

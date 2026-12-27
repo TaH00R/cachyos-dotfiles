@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# Take a screenshot of a region or the whole screen.
+# The screen is captured the moment the shortcut is pressed; the region is
+# then cut out of that image, so later window changes can't end up in it.
+
+set -euo pipefail
+
+mode="${1:-region}"
+directory="$HOME/Pictures/Screenshots"
+filename="$directory/snap-$(date +%Y%m%d-%H%M%S-%N).png"
+runtime="${XDG_RUNTIME_DIR:-/tmp}"
+desktop="$HOME/.config/personal/ui/desktop/shell.qml"
+
+usage() {
+    printf 'Usage: snap [region|fullscreen]\n' >&2
+    exit 1
+}
+
+# Copy the picture and show the preview card.
+present() {
+    wl-copy --type image/png < "$filename"
+
+    SNAP_IMAGE="$filename" quickshell \
+        -p "$HOME/.config/personal/ui/snap/shell.qml"
+}
+
+# crop FRAME "X,Y WxH": cut an area, given in screen units, out of the frame.
+crop() {
+    local frame=$1 area
+
+    area=$(hyprctl monitors -j | python3 -I -c '
+import json, re, sys
+x, y, w, h = map(int, re.fullmatch(r"(-?\d+),(-?\d+) (\d+)x(\d+)", sys.argv[1]).groups())
+monitors = json.load(sys.stdin)
+scale = max(m["scale"] for m in monitors)
+x -= min(m["x"] for m in monitors)
+y -= min(m["y"] for m in monitors)
+left, top = round(x * scale), round(y * scale)
+right, bottom = round((x + w) * scale), round((y + h) * scale)
+print(f"{max(right - left, 1)}x{max(bottom - top, 1)}+{left}+{top}")
+' "$2")
+
+    magick "$frame" -crop "$area" +repage "$filename"
+}
+
+mkdir -p "$directory"
+
+case "$mode" in
+    fullscreen)
+        grim "$filename"
+        ;;
+
+    region)
+        frame=$(mktemp "$runtime/snap-XXXXXX.ppm")
+        trap 'rm -f -- "$frame"' EXIT
+
+        grim -t ppm "$frame"
+
+        # The desktop shell shows the selector, then runs "snap crop".
+        reply=$(timeout 2 quickshell -p "$desktop" ipc call snap select "$frame" 2>/dev/null) || reply=""
+
+        case "$reply" in
+            ok)
+                trap - EXIT
+                exit 0
+                ;;
+            busy)
+                exit 0
+                ;;
+        esac
+
+        # Without the desktop shell, fall back to a plain selection.
+        geometry=$(slurp -d -b '#080a0fa6' -c '#c4b5fdff' -s '#c4b5fd0a' -w 2) || exit 0
+        [[ -n "$geometry" ]] || exit 0
+        crop "$frame" "$geometry"
+        ;;
+
+    crop)
+        [[ $# -eq 3 && "$2" == "$runtime"/snap-*.ppm && -f "$2" ]] || usage
+        trap 'rm -f -- "$2"' EXIT
+        crop "$2" "$3"
+        rm -f -- "$2"
+        ;;
+
+    *)
+        usage
+        ;;
+esac
+
+present

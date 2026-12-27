@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ui="$HOME/.config/personal/ui"
+config="$ui/desktop/shell.qml"
+
+modules=(sidebar notifications clipboard switcher)
+
+stop_legacy() {
+    for name in "${modules[@]}"; do
+        quickshell kill -p "$ui/$name/shell.qml" || true
+    done
+}
+
+start_legacy() {
+    for name in "${modules[@]}"; do
+        quickshell -d -p "$ui/$name/shell.qml"
+    done
+}
+
+case "${1:-status}" in
+    start)
+        stop_legacy
+        quickshell -d -p "$config"
+        ;;
+
+    stop)
+        quickshell kill -p "$config"
+        ;;
+
+    restart)
+        quickshell kill -p "$config" || true
+        sleep 1
+        quickshell -d -p "$config"
+        ;;
+
+    rollback)
+        quickshell kill -p "$config" || true
+        stop_legacy
+        sleep 1
+        start_legacy
+        ;;
+
+    status)
+        quickshell -p "$config" ipc call desktop status
+        ;;
+
+    logs)
+        quickshell log -p "$config"
+        ;;
+
+    ipc)
+        shift
+        quickshell -p "$config" ipc call "$@"
+        ;;
+
+    *)
+        echo "Usage: desktop {start|stop|restart|rollback|status|logs|ipc}"
+        exit 1
+        ;;
+esac

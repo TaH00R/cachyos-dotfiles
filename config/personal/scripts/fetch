@@ -1,0 +1,264 @@
+#!/usr/bin/env python3
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from wcwidth import wcwidth
+
+HOME = Path.home()
+STATE = HOME / ".local/state/personal/theme/theme.json"
+FASTFETCH = "/usr/bin/fastfetch"
+
+ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+
+PALETTE = {
+    "accent": "#b4befe",
+    "foreground": "#cdd6f4",
+    "secondary": "#bac2de",
+    "muted": "#9399b2",
+    "surface": "#313244",
+    "success": "#a6e3a1",
+    "danger": "#f38ba8",
+    "warning": "#f9e2af"
+}
+
+
+def load_theme():
+    palette = PALETTE.copy()
+    mode = "dark"
+
+    try:
+        theme = json.loads(STATE.read_text())
+        for key, value in theme.get("palette", {}).items():
+            if isinstance(value, str) and re.fullmatch(
+                r"#[0-9a-fA-F]{6}", value
+            ):
+                palette[key] = value
+
+        mode = theme.get("mode", "dark")
+    except (OSError, ValueError):
+        pass
+
+    return palette, mode
+
+
+def rgb(value):
+    value = value.lstrip("#")
+
+    return (
+        int(value[0:2], 16),
+        int(value[2:4], 16),
+        int(value[4:6], 16)
+    )
+
+
+def palette_strip(palette):
+    colors = [
+        palette["muted"],
+        palette["danger"],
+        palette["success"],
+        palette["warning"],
+        palette["secondary"],
+        palette["accent"],
+        palette["surface"],
+        palette["foreground"]
+    ]
+
+    result = []
+
+    for color in colors:
+        r, g, b = rgb(color)
+        result.append(f"\x1b[38;2;{r};{g};{b}m●")
+
+    return "  ".join(result) + "\x1b[0m"
+
+
+def module(name, key, **options):
+    return {
+        "type": name,
+        "key": key,
+        **options
+    }
+
+
+def build_config(palette, mode, columns):
+    compact = columns < 55
+
+    logo = {
+        "type": "builtin",
+        "source": "cachyos",
+        "padding": {
+            "top": 1,
+            "left": 2,
+            "right": 4
+        },
+        "color": {
+            "1": palette["accent"],
+            "2": palette["secondary"],
+            "3": palette["foreground"]
+        }
+    }
+
+    if columns < 110:
+        logo = {"type": "none"}
+
+    modules = [
+        "title",
+        "separator",
+
+        module("os", "os"),
+        module("kernel", "kernel"),
+        module("wm", "wm"),
+        module("custom", "shell", format=Path(os.environ.get("SHELL", "/bin/zsh")).name),
+        module("terminal", "terminal"),
+
+        "break",
+
+        module("cpu", "cpu"),
+        module("gpu", "gpu"),
+        module("memory", "memory"),
+        module("disk", "disk", folders="/"),
+        module("display", "display"),
+        module("battery", "battery"),
+
+        "break",
+
+        module("packages", "packages"),
+        module("uptime", "uptime"),
+
+        {
+            "type": "custom",
+            "key": "theme",
+            "format": f"adaptive / {mode}"
+        },
+
+        "break"
+    ]
+
+    return {
+        "$schema": (
+            "https://github.com/fastfetch-cli/fastfetch/"
+            "raw/dev/doc/json_schema.json"
+        ),
+        "logo": logo,
+        "display": {
+            "pipe": False,
+            "disableLinewrap": True,
+            "separator": " " if compact else "  ",
+            "color": {
+                "keys": palette["accent"],
+                "title": palette["accent"],
+                "output": palette["foreground"],
+                "separator": palette["muted"]
+            },
+            "key": {
+                "width": 8 if compact else 12
+            }
+        },
+        "modules": modules
+    }
+
+
+def visible_width(value):
+    plain = ANSI.sub("", value)
+    return sum(max(0, wcwidth(c)) for c in plain)
+
+
+def truncate(value, limit):
+    if visible_width(value) <= limit:
+        return value
+
+    parts = []
+    width = 0
+    index = 0
+    target = max(0, limit - 1)
+
+    while index < len(value):
+        match = ANSI.match(value, index)
+
+        if match:
+            parts.append(match.group())
+            index = match.end()
+            continue
+
+        char = value[index]
+        size = max(0, wcwidth(char))
+
+        if width + size > target:
+            break
+
+        parts.append(char)
+        width += size
+        index += 1
+
+    return "".join(parts) + "…\x1b[0m"
+
+
+def render(config):
+    with tempfile.TemporaryDirectory(
+        prefix="personal-fastfetch-"
+    ) as directory:
+        path = Path(directory) / "config.jsonc"
+        path.write_text(json.dumps(config, indent=2))
+
+        result = subprocess.run(
+            [
+                FASTFETCH,
+                "--config",
+                str(path),
+                *sys.argv[1:]
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True
+        )
+
+        if result.returncode != 0:
+            sys.stderr.write(result.stderr)
+            sys.exit(result.returncode)
+
+        return result.stdout
+
+
+def main():
+    palette, mode = load_theme()
+
+    columns = shutil.get_terminal_size(
+        fallback=(100, 24)
+    ).columns
+
+    config = build_config(palette, mode, columns)
+    output = render(config)
+
+    lines = output.splitlines()
+
+    if config["logo"]["type"] != "none":
+        if any(visible_width(line) >= columns for line in lines):
+            config["logo"] = {"type": "none"}
+            output = render(config)
+            lines = output.splitlines()
+
+    limit = max(1, columns - 1)
+
+    if sys.stdout.isatty():
+        sys.stdout.write("\x1b[?7l")
+
+    try:
+        for line in lines:
+            print(truncate(line, limit))
+
+        print(truncate(palette_strip(palette), limit))
+        print()
+    finally:
+        if sys.stdout.isatty():
+            sys.stdout.write("\x1b[0m\x1b[?7h")
+            sys.stdout.flush()
+
+
+if __name__ == "__main__":
+    main()

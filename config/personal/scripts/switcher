@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+config="$HOME/.config/personal/ui/desktop/shell.qml"
+
+case "${1:-start}" in
+    start)
+        quickshell -d -p "$config"
+        ;;
+    stop)
+        quickshell kill -p "$config"
+        ;;
+    restart)
+        quickshell kill -p "$config" || true
+        quickshell -d -p "$config"
+        ;;
+    debug)
+        quickshell kill -p "$config" || true
+        quickshell -p "$config"
+        ;;
+    status)
+        quickshell -p "$config" ipc call switcher status
+        ;;
+    *)
+        printf 'Usage: switcher {start|stop|restart|debug|status}\n'
+        exit 1
+        ;;
+esac

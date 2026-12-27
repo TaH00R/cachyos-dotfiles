@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+
+set -e
+
+ROOT="$HOME/.config/personal/lockscreen"
+
+exec 9>"${XDG_RUNTIME_DIR:?}/personal-lock.lock"
+flock -n 9 || exit 0
+
+pgrep -u "$(id -u)" -x hyprlock >/dev/null && exit 0
+
+python3 "$ROOT/generate.py"
+
+exec /usr/bin/hyprlock --config "$ROOT/hyprlock.conf"

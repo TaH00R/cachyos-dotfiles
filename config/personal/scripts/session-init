@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+: "${HYPRLAND_INSTANCE_SIGNATURE:?Hyprland signature unavailable}"
+: "${WAYLAND_DISPLAY:?Wayland display unavailable}"
+
+systemctl --user import-environment \
+    HYPRLAND_INSTANCE_SIGNATURE \
+    WAYLAND_DISPLAY
+
+systemctl --user restart personal-session.service
+
+systemctl --user restart personal-session-idle.service

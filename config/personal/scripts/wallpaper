@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+case "${1:-pick}" in
+    pick)
+        exec quickshell \
+            -p "$HOME/.config/personal/ui/desktop/shell.qml" \
+            ipc call wallpaper toggle
+        ;;
+
+    open)
+        exec quickshell \
+            -p "$HOME/.config/personal/ui/desktop/shell.qml" \
+            ipc call wallpaper open
+        ;;
+
+    close)
+        exec quickshell \
+            -p "$HOME/.config/personal/ui/desktop/shell.qml" \
+            ipc call wallpaper close
+        ;;
+
+    *)
+        exec python3 \
+            "$HOME/.config/personal/wallpapers/manager.py" \
+            "$@"
+        ;;
+esac

@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# cache-clean: clear rebuildable caches once they outgrow a size limit.
+# Never touches projects, documents, Docker, logins or app settings.
+set -uo pipefail
+
+DRY=0 SYSTEM=0 ALL=0
+
+usage() {
+    cat <<'EOF'
+Usage: cache-clean [options]
+  -n, --dry-run   show what would be cleared, change nothing
+  -a, --all       ignore the size limits and clear every listed cache
+  -s, --system    also clean pacman packages, crash dumps and logs (uses sudo)
+  -h, --help      show this help
+EOF
+}
+
+while (($#)); do
+    case $1 in
+        -n|--dry-run) DRY=1 ;;
+        -a|--all)     ALL=1 ;;
+        -s|--system)  SYSTEM=1 ;;
+        -h|--help)    usage; exit 0 ;;
+        *)            usage >&2; exit 2 ;;
+    esac
+    shift
+done
+
+((EUID != 0)) || { echo "Run this as your normal user, not root." >&2; exit 1; }
+[[ -n ${HOME:-} && -d $HOME && $HOME != / ]] || { echo "HOME is not usable." >&2; exit 1; }
+HOME=$(realpath -- "$HOME")
+
+failed=0 total=0
+shopt -s nullglob
+
+human() { numfmt --to=iec "$1"; }
+
+# True if a process owned by you has a name matching the regex.
+running() { [[ -n $1 ]] && pgrep -u "$UID" -ix -- "$1" >/dev/null; }
+
+# clean LABEL LIMIT_MB PROCESS_REGEX DIR...
+# Empties the directories if together they exceed the limit and the app is closed.
+clean() {
+    local label=$1 limit=$2 procs=$3 dir size=0 n
+    shift 3
+    local dirs=()
+    for dir in "$@"; do
+        # Skip symlinks and anything that resolves elsewhere.
+        [[ -d $dir && $(realpath -- "$dir") == "$dir" && $dir == "$HOME"/.*/* ]] || continue
+        n=$(du -sxB1 -- "$dir" 2>/dev/null | cut -f1)
+        size=$((size + ${n:-0}))
+        dirs+=("$dir")
+    done
+    ((${#dirs[@]} && size > 0)) || return 0
+
+    if ((!ALL && size < limit * 1048576)); then
+        printf '  keep   %-16s %6s (limit %sM)\n' "$label" "$(human "$size")" "$limit"
+    elif running "$procs"; then
+        printf '  skip   %-16s %6s (in use, close it first)\n' "$label" "$(human "$size")"
+    elif ((DRY)); then
+        printf '  would  %-16s %6s\n' "$label" "$(human "$size")"
+        total=$((total + size))
+    elif find "${dirs[@]}" -xdev -mindepth 1 -delete; then
+        printf '  clear  %-16s %6s\n' "$label" "$(human "$size")"
+        total=$((total + size))
+    else
+        printf '  FAILED %-16s\n' "$label" >&2
+        failed=1
+    fi
+}
+
+C=$HOME/.cache
+F=$HOME/.config
+
+echo "Developer caches"
+clean "npm"         2048 'npm.*|npx.*'        "$HOME/.npm/_cacache"
+clean "go build"    2048 'go'                 "$C/go-build"
+clean "bun"         1024 'bun|bunx'           "$C/.bun/install/cache"
+clean "pip"         1024 'pip.*'              "$C/pip"
+clean "yay / paru"   500 'yay|paru|makepkg'   "$C/yay" "$C/paru/clone"
+
+echo "App caches"
+clean "Brave"       1024 'brave.*'            "$C"/BraveSoftware/Brave-Browser/*/{Cache,"Code Cache"}
+clean "Firefox"     1024 'firefox.*'          "$C"/mozilla/firefox/*/cache2
+clean "Spotify"      500 'spotify'            "$C/spotify/Browser/Cache"   # not Data: may hold downloads
+clean "Discord"      500 'discord.*'          "$F"/discord/{Cache,"Code Cache",GPUCache}
+clean "VS Code"      300 'code'               "$F/Code/CachedExtensionVSIXs"
+
+# uv knows which entries are unused, so let it decide.
+if command -v uv >/dev/null && [[ -d $C/uv ]] && ((!DRY)); then
+    echo "uv"
+    timeout 120 uv cache prune 2>&1 | sed 's/^/  /' || failed=1
+fi
+
+if ((SYSTEM)); then
+    echo "System"
+    if ((DRY)); then
+        paccache -dk2
+        echo "  would delete crash dumps older than 7 days and trim logs to 200M"
+    else
+        sudo paccache -rk2 || failed=1
+        sudo find /var/lib/systemd/coredump -xdev -type f -name 'core.*' -mtime +7 -delete || failed=1
+        sudo journalctl --vacuum-size=200M || failed=1
+    fi
+fi
+
+((DRY)) && verb="Would clear" || verb="Cleared"
+echo "$verb about $(human "$total") from your home folder (size before disk compression)."
+exit "$failed"

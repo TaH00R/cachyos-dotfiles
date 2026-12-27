@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+
+import os
+import sys
+import time
+import socket
+import select
+import signal
+import subprocess
+import fcntl
+
+from pathlib import Path
+
+
+HOME = Path.home()
+
+STATE = HOME / ".local/state/personal/ambient"
+
+SCRIPTS = HOME / ".config/personal/scripts"
+
+CONTROLLER = SCRIPTS / "ambient-controller"
+
+VISIBILITY = SCRIPTS / "ambient-visibility"
+
+LOCK = STATE / "watcher.lock"
+
+DEBOUNCE = 0.25
+
+EVENTS = {
+    "workspace",
+    "workspacev2",
+    "createworkspace",
+    "createworkspacev2",
+    "destroyworkspace",
+    "destroyworkspacev2",
+    "openwindow",
+    "closewindow",
+    "movewindow",
+    "movewindowv2",
+    "renameworkspace",
+    "focusedmon",
+    "focusedmonv2",
+    "monitoradded",
+    "monitorremoved",
+    "activespecial",
+    "activespecialv2"
+}
+
+
+def log(message):
+    print(
+        f"[ambient] {message}",
+        flush=True
+    )
+
+
+def socket_path():
+    runtime = os.environ.get(
+        "XDG_RUNTIME_DIR"
+    )
+
+    signature = os.environ.get(
+        "HYPRLAND_INSTANCE_SIGNATURE"
+    )
+
+    if not runtime or not signature:
+        raise RuntimeError(
+            "Hyprland environment is unavailable"
+        )
+
+    return (
+        Path(runtime)
+        / "hypr"
+        / signature
+        / ".socket2.sock"
+    )
+
+
+def execute(command, timeout=15):
+    try:
+        result = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            timeout=timeout
+        )
+
+        if result.returncode != 0:
+            log(
+                result.stderr.strip()
+                or result.stdout.strip()
+            )
+
+            return False
+
+        for line in result.stdout.splitlines():
+            if "correctly positioned" not in line:
+                log(line)
+
+        return True
+
+    except (
+        OSError,
+        subprocess.TimeoutExpired
+    ) as error:
+        log(str(error))
+
+        return False
+
+
+def reconcile():
+    return execute([
+        str(CONTROLLER),
+        "reconcile"
+    ])
+
+
+def synchronize_visibility():
+    execute([
+        str(VISIBILITY),
+        "sync"
+    ], timeout=10)
+
+
+def resume_animation():
+    execute([
+        str(VISIBILITY),
+        "resume"
+    ], timeout=10)
+
+
+def stop_handler(signum, frame):
+    raise KeyboardInterrupt
+
+
+def watch():
+    path = socket_path()
+
+    with socket.socket(
+        socket.AF_UNIX,
+        socket.SOCK_STREAM
+    ) as connection:
+
+        connection.connect(str(path))
+
+        log("Connected to Hyprland")
+
+        buffer = b""
+
+        deadline = time.monotonic()
+
+        while True:
+            timeout = None
+
+            if deadline is not None:
+                timeout = max(
+                    0,
+                    deadline - time.monotonic()
+                )
+
+            readable, _, _ = select.select(
+                [connection],
+                [],
+                [],
+                timeout
+            )
+
+            if readable:
+                data = connection.recv(65536)
+
+                if not data:
+                    raise ConnectionError(
+                        "Hyprland disconnected"
+                    )
+
+                buffer += data
+
+                while b"\n" in buffer:
+                    line, buffer = buffer.split(
+                        b"\n",
+                        1
+                    )
+
+                    event = (
+                        line.decode(
+                            "utf-8",
+                            errors="replace"
+                        )
+                        .split(">>", 1)[0]
+                    )
+
+                    if event in EVENTS:
+                        deadline = (
+                            time.monotonic()
+                            + DEBOUNCE
+                        )
+
+            if (
+                deadline is not None
+                and time.monotonic() >= deadline
+            ):
+                deadline = None
+
+                if reconcile():
+                    if execute([
+                        str(SCRIPTS / "ambient-recover")
+                    ], timeout=60):
+                        execute([
+                            str(SCRIPTS / "ambient-place")
+                        ])
+
+                synchronize_visibility()
+
+
+def main():
+    signal.signal(
+        signal.SIGTERM,
+        stop_handler
+    )
+
+    signal.signal(
+        signal.SIGINT,
+        stop_handler
+    )
+
+    STATE.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
+    with LOCK.open("a") as lock:
+        try:
+            fcntl.flock(
+                lock.fileno(),
+                fcntl.LOCK_EX
+                | fcntl.LOCK_NB
+            )
+
+        except BlockingIOError:
+            log("Watcher already running")
+            return
+
+        try:
+            while True:
+                try:
+                    watch()
+
+                except (
+                    OSError,
+                    ConnectionError
+                ) as error:
+                    log(str(error))
+
+                    time.sleep(2)
+
+        except KeyboardInterrupt:
+            pass
+
+        finally:
+            resume_animation()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+
+    except Exception as error:
+        log(str(error))
+
+        sys.exit(1)

@@ -1,0 +1,700 @@
+#!/usr/bin/env python3
+
+import os
+import sys
+import io
+import json
+import time
+import hashlib
+import sqlite3
+import base64
+import subprocess
+
+from pathlib import Path
+from contextlib import closing
+from PIL import Image, ImageOps
+
+
+os.umask(0o077)
+
+STATE = Path.home() / ".local/state/personal/clipboard"
+DATABASE = STATE / "history.sqlite3"
+
+MIB = 1024 * 1024
+
+TEXT_LIMIT = 500
+IMAGE_LIMIT = 100
+
+MAX_TEXT_SIZE = MIB
+MAX_IMAGE_SIZE = 25 * MIB
+MAX_IMAGE_STORAGE = 250 * MIB
+
+THUMBNAIL_SIZE = 320
+
+Image.MAX_IMAGE_PIXELS = 40_000_000
+
+
+def connect():
+    STATE.mkdir(parents=True, exist_ok=True)
+    STATE.chmod(0o700)
+
+    db = sqlite3.connect(
+        DATABASE,
+        timeout=10
+    )
+
+    db.row_factory = sqlite3.Row
+
+    db.execute("PRAGMA busy_timeout = 10000")
+    db.execute("PRAGMA journal_mode = WAL")
+    db.execute("PRAGMA secure_delete = ON")
+
+    db.executescript("""
+        CREATE TABLE IF NOT EXISTS entries (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            kind TEXT NOT NULL,
+            digest TEXT NOT NULL,
+            mime TEXT NOT NULL,
+            content BLOB NOT NULL,
+            preview TEXT NOT NULL DEFAULT '',
+            thumbnail BLOB,
+            width INTEGER,
+            height INTEGER,
+            size INTEGER NOT NULL,
+            created REAL NOT NULL,
+            updated REAL NOT NULL,
+            pinned INTEGER NOT NULL DEFAULT 0,
+            UNIQUE(kind, digest)
+        );
+
+        CREATE INDEX IF NOT EXISTS entries_history
+        ON entries(kind, pinned DESC, updated DESC);
+
+        CREATE TABLE IF NOT EXISTS settings (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        );
+
+        INSERT OR IGNORE INTO settings(key, value)
+        VALUES ('private', '0');
+
+        INSERT OR IGNORE INTO settings(key, value)
+        VALUES ('revision', '0');
+    """)
+
+    db.commit()
+
+    DATABASE.chmod(0o600)
+
+    return db
+
+
+def emit(value):
+    print(
+        json.dumps(
+            value,
+            ensure_ascii=False,
+            separators=(",", ":")
+        )
+    )
+
+
+def get_setting(db, key):
+    row = db.execute(
+        "SELECT value FROM settings WHERE key = ?",
+        (key,)
+    ).fetchone()
+
+    return row["value"] if row else None
+
+
+def set_setting(db, key, value):
+    db.execute("""
+        INSERT INTO settings(key, value)
+        VALUES (?, ?)
+        ON CONFLICT(key)
+        DO UPDATE SET value = excluded.value
+    """, (key, str(value)))
+
+
+def bump_revision(db):
+    db.execute("""
+        UPDATE settings
+        SET value = CAST(value AS INTEGER) + 1
+        WHERE key = 'revision'
+    """)
+
+
+def is_private(db):
+    return get_setting(db, "private") == "1"
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def classify(text):
+    stripped = text.strip()
+
+    if stripped.startswith(("https://", "http://")):
+        return "Link"
+
+    if stripped.startswith(("/", "~/", "./", "../")):
+        return "Path"
+
+    if stripped.startswith(("{", "[")):
+        try:
+            json.loads(stripped)
+            return "JSON"
+        except ValueError:
+            pass
+
+    if "\n" in stripped:
+        return "Multiline"
+
+    return "Text"
+
+
+def sensitive_text(text):
+    markers = (
+        "-----BEGIN PRIVATE KEY-----",
+        "-----BEGIN OPENSSH PRIVATE KEY-----",
+        "-----BEGIN RSA PRIVATE KEY-----",
+        "-----BEGIN EC PRIVATE KEY-----"
+    )
+
+    return any(
+        marker in text
+        for marker in markers
+    )
+
+
+def trim_history(db, kind):
+    limit = (
+        TEXT_LIMIT
+        if kind == "text"
+        else IMAGE_LIMIT
+    )
+
+    db.execute("""
+        DELETE FROM entries
+        WHERE id IN (
+            SELECT id
+            FROM entries
+            WHERE kind = ?
+              AND pinned = 0
+            ORDER BY updated DESC, id DESC
+            LIMIT -1 OFFSET ?
+        )
+    """, (kind, limit))
+
+    if kind != "image":
+        return
+
+    total = db.execute("""
+        SELECT COALESCE(
+            SUM(size + COALESCE(length(thumbnail), 0)),
+            0
+        )
+        FROM entries
+        WHERE kind = 'image'
+    """).fetchone()[0]
+
+    if total <= MAX_IMAGE_STORAGE:
+        return
+
+    rows = db.execute("""
+        SELECT id,
+               size + COALESCE(length(thumbnail), 0) AS bytes
+        FROM entries
+        WHERE kind = 'image'
+          AND pinned = 0
+        ORDER BY updated ASC, id ASC
+    """).fetchall()
+
+    for row in rows:
+        if total <= MAX_IMAGE_STORAGE:
+            break
+
+        db.execute(
+            "DELETE FROM entries WHERE id = ?",
+            (row["id"],)
+        )
+
+        total -= row["bytes"]
+
+
+def store_text(db, data):
+    if not data:
+        return
+
+    if len(data) > MAX_TEXT_SIZE:
+        return
+
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return
+
+    if not text.strip():
+        return
+
+    if sensitive_text(text):
+        return
+
+    now = time.time()
+
+    db.execute("""
+        INSERT INTO entries (
+            kind, digest, mime,
+            content, preview,
+            size, created, updated
+        )
+        VALUES (
+            'text', ?, 'text/plain;charset=utf-8',
+            ?, ?, ?, ?, ?
+        )
+        ON CONFLICT(kind, digest)
+        DO UPDATE SET updated = excluded.updated
+    """, (
+        digest(data),
+        data,
+        text[:1000],
+        len(data),
+        now,
+        now
+    ))
+
+    trim_history(db, "text")
+    bump_revision(db)
+
+
+def store_image(db, data):
+    if not data:
+        return
+
+    if len(data) > MAX_IMAGE_SIZE:
+        return
+
+    key = digest(data)
+
+    existing = db.execute("""
+        SELECT id
+        FROM entries
+        WHERE kind = 'image'
+          AND digest = ?
+    """, (key,)).fetchone()
+
+    if existing:
+        db.execute("""
+            UPDATE entries
+            SET updated = ?
+            WHERE id = ?
+        """, (
+            time.time(),
+            existing["id"]
+        ))
+
+        bump_revision(db)
+        return
+
+    try:
+        with Image.open(io.BytesIO(data)) as original:
+            width, height = original.size
+
+            if width * height > Image.MAX_IMAGE_PIXELS:
+                return
+
+            image_format = original.format
+
+            mime = Image.MIME.get(image_format)
+
+            if not mime or not mime.startswith("image/"):
+                return
+
+            original.load()
+
+            image = ImageOps.exif_transpose(
+                original
+            )
+
+            image.thumbnail((
+                THUMBNAIL_SIZE,
+                THUMBNAIL_SIZE
+            ))
+
+            image = image.convert("RGBA")
+
+            output = io.BytesIO()
+
+            image.save(
+                output,
+                format="PNG",
+                optimize=True
+            )
+
+            thumbnail = output.getvalue()
+
+    except Exception:
+        return
+
+    now = time.time()
+
+    db.execute("""
+        INSERT INTO entries (
+            kind, digest, mime,
+            content, thumbnail,
+            width, height, size,
+            created, updated
+        )
+        VALUES (
+            'image', ?, ?, ?, ?,
+            ?, ?, ?, ?, ?
+        )
+        ON CONFLICT(kind, digest)
+        DO UPDATE SET updated = excluded.updated
+    """, (
+        key,
+        mime,
+        data,
+        thumbnail,
+        width,
+        height,
+        len(data),
+        now,
+        now
+    ))
+
+    trim_history(db, "image")
+    bump_revision(db)
+
+
+def capture(db, kind):
+    state = os.environ.get(
+        "CLIPBOARD_STATE",
+        "data"
+    )
+
+    if state != "data" or is_private(db):
+        return
+
+    limit = (
+        MAX_TEXT_SIZE
+        if kind == "text"
+        else MAX_IMAGE_SIZE
+    )
+
+    data = sys.stdin.buffer.read(limit + 1)
+
+    if len(data) > limit:
+        return
+
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+
+        if is_private(db):
+            return
+
+        if kind == "text":
+            store_text(db, data)
+        elif kind == "image":
+            store_image(db, data)
+
+
+def fuzzy_match(query, text):
+    query = query.casefold()
+    text = text.casefold()
+
+    if query in text:
+        return True
+
+    iterator = iter(text)
+
+    return all(
+        char in iterator
+        for char in query
+    )
+
+
+def list_entries(db, kind, query=""):
+    if kind not in ("text", "image"):
+        return []
+
+    if kind == "text":
+        rows = db.execute("""
+            SELECT id, kind, preview,
+                   size, created, updated, pinned,
+                   content
+            FROM entries
+            WHERE kind = 'text'
+            ORDER BY pinned DESC, updated DESC, id DESC
+        """)
+    else:
+        rows = db.execute("""
+            SELECT id, kind, mime,
+                   width, height,
+                   size, created, updated, pinned,
+                   thumbnail
+            FROM entries
+            WHERE kind = 'image'
+            ORDER BY pinned DESC, updated DESC, id DESC
+        """)
+
+    result = []
+
+    for row in rows:
+        item = dict(row)
+
+        item["pinned"] = bool(
+            item["pinned"]
+        )
+
+        if kind == "text":
+            content = item.pop("content").decode(
+                "utf-8",
+                errors="replace"
+            )
+
+            if query and not fuzzy_match(
+                query,
+                content
+            ):
+                continue
+
+            item["category"] = classify(content)
+
+        else:
+            searchable = (
+                f'{item["width"]}x{item["height"]} '
+                f'{item["mime"]} '
+                f'{time.strftime("%Y-%m-%d", time.localtime(item["updated"]))}'
+            )
+
+            if query and not fuzzy_match(
+                query,
+                searchable
+            ):
+                continue
+
+            thumbnail = item.pop("thumbnail")
+
+            item["thumbnail"] = (
+                "data:image/png;base64,"
+                + base64.b64encode(
+                    thumbnail
+                ).decode("ascii")
+                if thumbnail
+                else ""
+            )
+
+        result.append(item)
+
+    return result
+
+
+def copy_entry(db, entry_id):
+    row = db.execute("""
+        SELECT content, mime
+        FROM entries
+        WHERE id = ?
+    """, (entry_id,)).fetchone()
+
+    if row is None:
+        return False
+
+    result = subprocess.run(
+        [
+            "wl-copy",
+            "--type",
+            row["mime"]
+        ],
+        input=row["content"],
+        capture_output=True,
+        timeout=5
+    )
+
+    if result.returncode != 0:
+        return False
+
+    with db:
+        db.execute("""
+            UPDATE entries
+            SET updated = ?
+            WHERE id = ?
+        """, (
+            time.time(),
+            entry_id
+        ))
+
+        bump_revision(db)
+
+    return True
+
+
+def toggle_pin(db, entry_id):
+    with db:
+        result = db.execute("""
+            UPDATE entries
+            SET pinned = 1 - pinned
+            WHERE id = ?
+        """, (entry_id,))
+
+        if result.rowcount:
+            trim_history(db, "text")
+            trim_history(db, "image")
+            bump_revision(db)
+
+    return result.rowcount > 0
+
+
+def delete_entry(db, entry_id):
+    with db:
+        result = db.execute("""
+            DELETE FROM entries
+            WHERE id = ?
+        """, (entry_id,))
+
+        if result.rowcount:
+            bump_revision(db)
+
+    return result.rowcount > 0
+
+
+def clear_history(db, kind, include_pinned=False):
+    if kind not in ("text", "image"):
+        return 0
+
+    with db:
+        result = db.execute("""
+            DELETE FROM entries
+            WHERE kind = ?
+              AND (? OR pinned = 0)
+        """, (
+            kind,
+            int(include_pinned)
+        ))
+
+        if result.rowcount:
+            bump_revision(db)
+
+    return result.rowcount
+
+
+def set_private(db, enabled):
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+
+        set_setting(
+            db,
+            "private",
+            "1" if enabled else "0"
+        )
+
+        bump_revision(db)
+
+
+def status(db):
+    counts = {}
+
+    for kind in ("text", "image"):
+        row = db.execute("""
+            SELECT COUNT(*) AS count,
+                   COALESCE(SUM(pinned), 0) AS pinned,
+                   COALESCE(
+                       SUM(size + COALESCE(length(thumbnail), 0)),
+                       0
+                   ) AS bytes
+            FROM entries
+            WHERE kind = ?
+        """, (kind,)).fetchone()
+
+        counts[kind] = dict(row)
+
+    return {
+        "private": is_private(db),
+        "revision": int(
+            get_setting(db, "revision") or 0
+        ),
+        "text": counts["text"],
+        "image": counts["image"]
+    }
+
+
+def main():
+    args = sys.argv[1:]
+
+    action = args[0] if args else "status"
+
+    with closing(connect()) as db:
+        if action == "store":
+            capture(db, args[1])
+
+        elif action == "list":
+            emit(list_entries(
+                db,
+                args[1],
+                args[2] if len(args) > 2 else ""
+            ))
+
+        elif action == "copy":
+            emit({
+                "success": copy_entry(
+                    db,
+                    int(args[1])
+                )
+            })
+
+        elif action == "pin":
+            emit({
+                "success": toggle_pin(
+                    db,
+                    int(args[1])
+                )
+            })
+
+        elif action == "delete":
+            emit({
+                "success": delete_entry(
+                    db,
+                    int(args[1])
+                )
+            })
+
+        elif action == "clear":
+            emit({
+                "removed": clear_history(
+                    db,
+                    args[1],
+                    "--all" in args[2:]
+                )
+            })
+
+        elif action == "private":
+            if len(args) > 1:
+                enabled = (
+                    not is_private(db)
+                    if args[1] == "toggle"
+                    else args[1] == "on"
+                )
+
+                set_private(db, enabled)
+
+            emit({
+                "private": is_private(db)
+            })
+
+        elif action == "status":
+            emit(status(db))
+
+        else:
+            raise ValueError(
+                f"Unknown action: {action}"
+            )
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as error:
+        print(str(error), file=sys.stderr)
+        sys.exit(1)

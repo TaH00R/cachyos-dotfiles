@@ -1,0 +1,26 @@
+#!/usr/bin/env python3
+"""Show or restore the tile layout, which comes from ambient/geometry.py."""
+
+import subprocess
+import sys
+
+from pathlib import Path
+
+PLACE = Path(__file__).resolve().parent / "ambient-place"
+
+
+def main():
+    action = sys.argv[1] if len(sys.argv) > 1 else "status"
+
+    if action in ("restore", "align"):
+        return subprocess.run([str(PLACE)]).returncode
+
+    if action == "status":
+        return subprocess.run([str(PLACE), "status"]).returncode
+
+    print(f"Ambient layout: unknown action: {action}", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

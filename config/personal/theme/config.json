@@ -1,0 +1,31 @@
+{
+    "mode": "auto",
+    "accent": "auto",
+    "fallback": "graphite",
+    "analysis": {
+        "sampleSize": 128,
+        "clusters": 8,
+        "lightThreshold": 0.58,
+        "darkThreshold": 0.42
+    },
+    "palette": {
+        "neutralChroma": 0.025,
+        "accentChroma": 0.13,
+        "minimumTextContrast": 4.5,
+        "minimumStrongTextContrast": 7.0
+    },
+    "wallpaper": {
+        "directory": "~/Pictures/Wallpapers",
+        "transition": "fade",
+        "duration": 0.8
+    },
+    "integrations": {
+        "quickshell": true,
+        "hyprland": true,
+        "kitty": true,
+        "rofi": true,
+        "system": true,
+        "gtk": true,
+        "qt": true
+    }
+}

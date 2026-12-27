@@ -1,0 +1,10 @@
+[Unit]
+Description=Clear oversized user caches weekly
+
+[Timer]
+OnCalendar=weekly
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

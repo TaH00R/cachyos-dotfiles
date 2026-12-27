@@ -1,0 +1,8 @@
+[Unit]
+Description=Clear oversized user caches
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/cache-clean
+Nice=19
+IOSchedulingClass=idle

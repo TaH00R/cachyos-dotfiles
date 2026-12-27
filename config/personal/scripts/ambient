@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+scripts="$HOME/.config/personal/scripts"
+
+controller="$scripts/ambient-controller"
+layout="$scripts/ambient-layout"
+
+service="personal-ambient.service"
+
+case "${1:-status}" in
+    watch)
+        systemctl --user start "$service"
+        ;;
+
+    unwatch)
+        systemctl --user stop "$service"
+        ;;
+
+    logs)
+        journalctl --user -u "$service" -f
+        ;;
+
+    restart)
+        systemctl --user restart "$service"
+        ;;
+
+    enable)
+        systemctl --user enable --now "$service"
+        ;;
+
+    disable)
+        systemctl --user disable --now "$service"
+        ;;
+
+    stop)
+        systemctl --user stop "$service"
+        exec "$controller" stop
+        ;;
+
+    motion)
+        shift
+        exec "$scripts/ambient-motion" "$@"
+        ;;
+
+    layout)
+        shift
+        exec "$layout" "$@"
+        ;;
+
+    *)
+        exec "$controller" "$@"
+        ;;
+esac

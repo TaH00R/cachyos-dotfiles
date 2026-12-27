@@ -1,0 +1,16 @@
+[Unit]
+Description=Quit Steam when hidden and idle
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.config/personal/scripts/app-reaper --minutes 5 --apps steam
+Restart=on-failure
+RestartSec=10
+Nice=10
+# Never take down apps along with this service.
+KillMode=process
+
+[Install]
+WantedBy=graphical-session.target

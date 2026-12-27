@@ -1,0 +1,192 @@
+#!/usr/bin/env python3
+
+import json
+import subprocess
+import sys
+import time
+
+from pathlib import Path
+
+sys.path.insert(0, str(Path.home() / ".config/personal/ambient"))
+
+import geometry
+
+PANELS = {
+    "terminal": ("ambient-art", "AMBIENT — Terminal"),
+    "spotify": ("ambient-spotify", "AMBIENT — Spotify"),
+    "github": ("ambient-spotify", "AMBIENT — GitHub"),
+    "session": ("ambient-spotify", "AMBIENT — Session"),
+    "clock": ("ambient-spotify", "AMBIENT — Clock")
+}
+
+
+def query(name):
+    return json.loads(subprocess.check_output(
+        ["hyprctl", "-j", name],
+        text=True,
+        timeout=5
+    ))
+
+
+def evaluate(statements):
+    result = subprocess.check_output(
+        ["hyprctl", "eval", "\n".join(statements)],
+        text=True,
+        timeout=5
+    ).strip()
+
+    if result.lower() != "ok":
+        raise RuntimeError(result)
+
+
+def selector(client):
+    return json.dumps("address:" + client["address"])
+
+
+def find_panels():
+    clients = query("clients")
+    panels = {}
+
+    for name, (app, title) in PANELS.items():
+        matches = [
+            client for client in clients
+            if client.get("class") == app
+            and client.get("title") == title
+            and client.get("mapped")
+        ]
+
+        if len(matches) != 1:
+            raise RuntimeError(
+                f"Expected one {name} window, found {len(matches)}"
+            )
+
+        panels[name] = matches[0]
+
+    if len({c["workspace"]["id"] for c in panels.values()}) != 1:
+        raise RuntimeError("Ambient windows are on different workspaces")
+
+    return panels
+
+
+def monitor_for(panels):
+    monitor_id = panels["terminal"]["monitor"]
+
+    return next(
+        item for item in query("monitors")
+        if item["id"] == monitor_id
+    )
+
+
+def misplaced(panels, targets, tolerance):
+    return [
+        name for name, client in panels.items()
+        if not client["floating"] or any(
+            abs(a - b) > tolerance
+            for a, b in zip(client["at"] + client["size"], targets[name])
+        )
+    ]
+
+
+def style(panels, monitor):
+    """Per-window look, so the global Hyprland settings stay as they are."""
+    statements = []
+
+    for client in panels.values():
+        properties = {
+            "border_size": 0,
+            "rounding": geometry.rounding(monitor),
+            "opacity": 1,
+            "opacity_override": 1,
+            "opacity_inactive": 1,
+            "opacity_inactive_override": 1,
+            "no_shadow": 1,
+            "no_blur": 1
+        }
+
+        for prop, value in properties.items():
+            statements.append(
+                f"hl.dispatch(hl.dsp.window.set_prop({{ "
+                f"window = {selector(client)}, "
+                f'prop = "{prop}", value = "{value}" }}))'
+            )
+
+    evaluate(statements)
+
+
+def place():
+    panels = find_panels()
+    monitor = monitor_for(panels)
+    targets = geometry.tiles(monitor)
+
+    style(panels, monitor)
+
+    wrong = misplaced(panels, targets, 0)
+
+    if not wrong:
+        return
+
+    floating = [
+        f"hl.dispatch(hl.dsp.window.float({{ "
+        f'window = {selector(panels[name])}, action = "set" }}))'
+        for name in wrong
+        if not panels[name]["floating"]
+    ]
+
+    if floating:
+        evaluate(floating)
+        time.sleep(0.2)
+
+    statements = []
+
+    for name in wrong:
+        window = selector(panels[name])
+        x, y, w, h = targets[name]
+
+        statements += [
+            f"hl.dispatch(hl.dsp.window.resize({{ window = {window}, "
+            f"x = {w}, y = {h}, relative = false }}))",
+            f"hl.dispatch(hl.dsp.window.move({{ window = {window}, "
+            f"x = {x}, y = {y}, relative = false }}))"
+        ]
+
+    evaluate(statements)
+    time.sleep(0.3)
+
+    panels = find_panels()
+
+    if wrong := misplaced(panels, targets, 2):
+        raise RuntimeError("; ".join(
+            f"{name}: expected {targets[name]}, "
+            f"got {tuple(panels[name]['at'] + panels[name]['size'])}"
+            for name in wrong
+        ))
+
+    print("Ambient layout restored")
+
+
+def status():
+    panels = find_panels()
+    monitor = monitor_for(panels)
+    targets = geometry.tiles(monitor)
+
+    print(json.dumps({
+        "workspace": panels["terminal"]["workspace"]["id"],
+        "monitor": monitor["name"],
+        "placed": not misplaced(panels, targets, 2),
+        "panels": {
+            name: {
+                "actual": client["at"] + client["size"],
+                "target": list(targets[name])
+            }
+            for name, client in panels.items()
+        }
+    }, indent=2))
+
+
+if __name__ == "__main__":
+    try:
+        status() if sys.argv[1:] == ["status"] else place()
+
+    except Exception as error:
+        print(f"Ambient placement: {error}", file=sys.stderr)
+        sys.exit(1)

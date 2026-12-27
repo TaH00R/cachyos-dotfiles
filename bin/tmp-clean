@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# tmp-clean: remove your own stale files from /tmp.
+# Keeps anything recent, in use, owned by others, or holding unsaved git work.
+set -uo pipefail
+
+DRY=0 DAYS=1 ROOT=${TMP_CLEAN_DIR:-/tmp}
+
+usage() {
+    cat <<'EOF'
+Usage: tmp-clean [-n] [-d DAYS]
+  -n        preview only, delete nothing
+  -d DAYS   only remove things untouched for DAYS days (default 1, minimum 1)
+EOF
+}
+
+while getopts 'nd:h' o; do
+    case $o in
+        n) DRY=1 ;;
+        d) DAYS=$OPTARG ;;
+        h) usage; exit 0 ;;
+        *) usage >&2; exit 2 ;;
+    esac
+done
+[[ $DAYS =~ ^[1-9][0-9]{0,3}$ ]] || { usage >&2; exit 2; }
+((EUID != 0)) || { echo "Run this as your normal user, not root." >&2; exit 1; }
+ROOT=$(realpath -- "$ROOT") || exit 1
+shopt -s nullglob dotglob
+
+# Paths under ROOT that are open, mapped, a working directory, or a live socket.
+in_use=$(
+    {
+        find /proc/[0-9]*/{fd,cwd,exe} -maxdepth 1 -lname "$ROOT/*" -printf '%l\n'
+        cat /proc/[0-9]*/maps | grep -oF -- "$ROOT/" -m1 >/dev/null &&
+            cat /proc/[0-9]*/maps | awk -v r="$ROOT/" '(i = index($0, r)) { print substr($0, i) }'
+        awk -v r="$ROOT/" '(i = index($0, r)) { print substr($0, i) }' /proc/net/unix
+    } 2>/dev/null | sort -u
+)
+
+busy() {
+    [[ -n $in_use ]] && P=$1 awk 'BEGIN { p = ENVIRON["P"] }
+        $0 == p || index($0, p "/") == 1 { hit = 1 }
+        END { exit !hit }' <<<"$in_use"
+}
+
+recent() { [[ -n $(find "$1" -xdev \( -mmin -$((DAYS * 1440)) -o -cmin -$((DAYS * 1440)) \) -print -quit 2>/dev/null) ]]; }
+
+# True if any git repo inside has uncommitted, unpushed or stashed work.
+unsaved_git() {
+    local g r
+    while IFS= read -r -d '' g; do
+        r=${g%/.git}
+        [[ -z $(git -C "$r" status --porcelain 2>&1) &&
+           -z $(git -C "$r" log --branches --not --remotes --oneline -1 2>&1) &&
+           -z $(git -C "$r" stash list 2>&1) ]] || return 0
+    done < <(find "$1" -xdev -name .git -prune -print0 2>/dev/null)
+    return 1
+}
+
+removed=0 bytes=0 kept=0 failed=0
+
+consider() {
+    local p=$1 n
+    [[ -O $p && ! -L $p ]] || return 0
+    recent "$p" && { kept=$((kept + 1)); return 0; }
+    busy "$p" && { kept=$((kept + 1)); return 0; }
+    if [[ -d $p ]] && unsaved_git "$p"; then
+        echo "  kept (unsaved git work): $p"
+        kept=$((kept + 1)); return 0
+    fi
+    n=$(du -sxB1 -- "$p" 2>/dev/null | cut -f1); n=${n:-0}
+    ((n >= 10485760)) && printf '  %6s  %s\n' "$(numfmt --to=iec "$n")" "$p"
+    if ((!DRY)) && ! rm -rf --one-file-system -- "$p"; then
+        failed=1; return 0
+    fi
+    removed=$((removed + 1)) bytes=$((bytes + n))
+}
+
+for p in "$ROOT"/*; do
+    case ${p##*/} in
+        .X*|.*-unix|systemd-private-*|sddm*|ssh-*|tmux-*) ;;   # desktop session files
+        "claude-$UID")                                         # judge each session separately
+            for s in "$p"/s/* "$p"/-*/*; do consider "$s"; done ;;
+        *) consider "$p" ;;
+    esac
+done
+
+((DRY)) && verb="Would remove" || verb="Removed"
+echo "$verb $removed items, $(numfmt --to=iec "$bytes"). Kept $kept recent, in-use or unsaved items."
+df -h --output=size,used,avail,pcent "$ROOT"
+exit "$failed"

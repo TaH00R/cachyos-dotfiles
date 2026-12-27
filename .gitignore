@@ -1,0 +1,12 @@
+# Written by the theme engine and the lock screen from the current wallpaper
+config/kitty/themes/adaptive.conf
+config/personal/theme/matrix.conf
+config/personal/lockscreen/hyprlock.conf
+
+# Which services are switched on is recorded by install.sh, not here
+config/systemd/user/*.wants/
+
+__pycache__/
+*.pyc
+*.bak
+.qmlls.ini

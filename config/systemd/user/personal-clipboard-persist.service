@@ -1,0 +1,13 @@
+[Unit]
+Description=Personal Clipboard Persistence
+PartOf=graphical-session.target
+After=graphical-session-pre.target
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/wl-clip-persist --clipboard regular
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

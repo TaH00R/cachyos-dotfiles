@@ -1,0 +1,177 @@
+#!/usr/bin/env bash
+
+export LC_ALL=C
+
+section() {
+    printf '\n========== %s ==========\n\n' "$1"
+}
+
+section "SYSTEM"
+
+date
+uname -r
+uptime
+free -h
+
+section "CPU"
+
+lscpu | grep -E 'Model name:|^CPU\(s\):|Thread|Core'
+cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null
+
+section "CPU USAGE"
+
+top -b -d 2 -n 2 -w 150 | tail -n 35
+
+section "PROCESS MEMORY - PSS"
+
+python3 - <<'PY'
+from pathlib import Path
+
+processes = []
+
+for proc in Path("/proc").iterdir():
+    if not proc.name.isdigit():
+        continue
+
+    try:
+        name = (proc / "comm").read_text().strip()
+        fields = {}
+
+        for line in (proc / "smaps_rollup").read_text().splitlines():
+            parts = line.split()
+
+            if len(parts) >= 2 and parts[0] in ("Pss:", "Rss:", "SwapPss:"):
+                fields[parts[0]] = int(parts[1])
+
+        processes.append((
+            int(proc.name),
+            name,
+            fields.get("Pss:", 0),
+            fields.get("Rss:", 0),
+            fields.get("SwapPss:", 0)
+        ))
+
+    except (OSError, ValueError):
+        continue
+
+processes.sort(key=lambda item: item[2], reverse=True)
+
+print(f"{'PID':>7} {'PROCESS':<24} {'PSS MiB':>10} {'RSS MiB':>10} {'SWAP MiB':>10}")
+
+for pid, name, pss, rss, swap in processes[:35]:
+    print(f"{pid:>7} {name:<24} {pss/1024:>10.2f} {rss/1024:>10.2f} {swap/1024:>10.2f}")
+
+print("\nGrouped process memory:")
+
+groups = {}
+
+for pid, name, pss, rss, swap in processes:
+    groups[name] = groups.get(name, 0) + pss
+
+for name, pss in sorted(groups.items(), key=lambda item: item[1], reverse=True)[:25]:
+    print(f"{name:<26} {pss/1024:>10.2f} MiB")
+PY
+
+section "PERSONAL SERVICES"
+
+systemctl --user list-units 'personal-*' \
+    --type=service --all --no-pager
+
+section "LEGACY SERVICES"
+
+systemctl --user list-units 'hyde-*' \
+    --type=service --all --no-pager
+
+section "ALL RUNNING USER SERVICES"
+
+systemctl --user list-units \
+    --type=service --state=running --no-pager
+
+section "QUICKSHELL PROCESSES"
+
+pgrep -af quickshell
+
+section "DESKTOP PROCESSES"
+
+ps -eo pid,ppid,comm,%cpu,rss,args | \
+    grep -E 'quickshell|ambient-|session-|awww|hypridle|hyprsunset|wl-paste|playerctl|swayidle' | \
+    grep -v grep
+
+section "GPU POWER STATE"
+
+for device in /sys/bus/pci/devices/*; do
+    class=$(cat "$device/class" 2>/dev/null)
+
+    case "$class" in
+        0x03*)
+            echo "Device: $(basename "$device")"
+            echo "Vendor: $(cat "$device/vendor" 2>/dev/null)"
+            echo "Runtime status: $(cat "$device/power/runtime_status" 2>/dev/null)"
+            echo "Power control: $(cat "$device/power/control" 2>/dev/null)"
+            echo "Runtime suspended: $(cat "$device/power/runtime_suspended_time" 2>/dev/null)"
+            echo
+            ;;
+    esac
+done
+
+section "BATTERY"
+
+for battery in /sys/class/power_supply/BAT*; do
+    for key in status capacity power_now current_now voltage_now energy_now energy_full energy_full_design; do
+        if [[ -r "$battery/$key" ]]; then
+            printf '%-22s %s\n' "$key" "$(cat "$battery/$key")"
+        fi
+    done
+done
+
+section "POWER MANAGEMENT"
+
+for service in power-profiles-daemon tlp tuned auto-cpufreq thermald; do
+    printf '%-25s ' "$service"
+    systemctl is-active "$service" 2>/dev/null
+done
+
+section "HYPRLAND RENDERING"
+
+for option in \
+    misc:vrr \
+    render:direct_scanout \
+    decoration:blur:enabled \
+    decoration:blur:size \
+    decoration:blur:passes \
+    decoration:active_opacity \
+    decoration:inactive_opacity; do
+    echo "$option"
+    hyprctl getoption "$option"
+done
+
+section "QML POLLING"
+
+grep -RnE 'interval:|repeat: true|running: true|setInterval' \
+    "$HOME/.config/personal/ui" \
+    --include='*.qml' 2>/dev/null
+
+section "STORAGE"
+
+du -sh \
+    "$HOME/.config/personal" \
+    "$HOME/.config/hypr" \
+    "$HOME/.config/hyde" \
+    "$HOME/.local/share/hyde" \
+    "$HOME/.local/lib/hyde" \
+    "$HOME/.local/state/personal" \
+    "$HOME/.cache/personal" \
+    2>/dev/null
+
+section "FASTFETCH BENCHMARK"
+
+for run in 1 2 3 4 5; do
+    /usr/bin/time -f 'Elapsed: %e s | Peak RSS: %M KiB' \
+        "$HOME/.config/personal/scripts/fetch" >/dev/null
+done
+
+section "CONFIGURATION ERRORS"
+
+hyprctl configerrors
+
+section "AUDIT COMPLETE"

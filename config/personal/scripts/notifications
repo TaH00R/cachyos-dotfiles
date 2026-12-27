@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+config="$HOME/.config/personal/ui/desktop/shell.qml"
+
+case "${1:-toggle}" in
+    start)
+        quickshell -d -p "$config"
+        ;;
+    stop)
+        quickshell kill -p "$config"
+        ;;
+    restart)
+        quickshell kill -p "$config" || true
+        quickshell -d -p "$config"
+        ;;
+    debug)
+        quickshell kill -p "$config" || true
+        quickshell -p "$config"
+        ;;
+    toggle)
+        quickshell -p "$config" ipc call notifications toggleCentre
+        ;;
+    status)
+        quickshell -p "$config" ipc call notifications status
+        ;;
+    dnd)
+        quickshell -p "$config" ipc call notifications toggleDnd
+        ;;
+    history)
+        quickshell -p "$config" ipc call notifications list
+        ;;
+    clear)
+        quickshell -p "$config" ipc call notifications clear
+        ;;
+    *)
+        printf 'Usage: notifications {start|stop|restart|debug|toggle|status|dnd|history|clear}\n'
+        exit 1
+        ;;
+esac

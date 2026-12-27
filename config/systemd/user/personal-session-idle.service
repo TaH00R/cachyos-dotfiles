@@ -1,0 +1,16 @@
+[Unit]
+Description=Personal Session Idle Detection
+After=personal-session.service
+Requires=personal-session.service
+PartOf=personal-session.service
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.config/personal/scripts/ambient-idle
+Restart=on-failure
+RestartSec=2
+UMask=0077
+
+[Install]
+WantedBy=graphical-session.target

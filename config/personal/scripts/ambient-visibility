@@ -1,0 +1,189 @@
+#!/usr/bin/env python3
+
+import os
+import sys
+import json
+import signal
+import subprocess
+
+from pathlib import Path
+
+
+def query(name):
+    return json.loads(
+        subprocess.check_output(
+            ["hyprctl", "-j", name],
+            text=True,
+            timeout=5
+        )
+    )
+
+
+def descendants(pid):
+    children = []
+
+    try:
+        path = Path(
+            f"/proc/{pid}/task/{pid}/children"
+        )
+
+        children = [
+            int(value)
+            for value in path.read_text().split()
+        ]
+
+    except (OSError, ValueError):
+        return []
+
+    result = list(children)
+
+    for child in children:
+        result.extend(descendants(child))
+
+    return result
+
+
+def matrix_processes():
+    result = []
+
+    for client in query("clients"):
+        if client.get("class") != "ambient-art":
+            continue
+
+        workspace = client.get(
+            "workspace", {}
+        ).get("id")
+
+        pid = client.get("pid")
+
+        if not pid:
+            continue
+
+        for child in descendants(pid):
+            try:
+                name = Path(
+                    f"/proc/{child}/comm"
+                ).read_text().strip()
+
+                if name == "cmatrix":
+                    result.append(
+                        (child, workspace)
+                    )
+
+            except OSError:
+                continue
+
+    return result
+
+
+def visible_workspaces():
+    return {
+        monitor.get(
+            "activeWorkspace", {}
+        ).get("id")
+
+        for monitor in query("monitors")
+
+        if monitor.get(
+            "activeWorkspace", {}
+        ).get("id") is not None
+    }
+
+
+def process_state(pid):
+    try:
+        content = Path(
+            f"/proc/{pid}/status"
+        ).read_text()
+
+        for line in content.splitlines():
+            if line.startswith("State:"):
+                return line.split()[1]
+
+    except OSError:
+        pass
+
+    return None
+
+
+def synchronize(resume_all=False):
+    visible = (
+        set()
+        if resume_all
+        else visible_workspaces()
+    )
+
+    for pid, workspace in matrix_processes():
+        state = process_state(pid)
+
+        if state is None:
+            continue
+
+        should_run = (
+            resume_all
+            or workspace in visible
+        )
+
+        try:
+            if should_run and state == "T":
+                os.kill(pid, signal.SIGCONT)
+
+            elif not should_run and state != "T":
+                os.kill(pid, signal.SIGSTOP)
+
+        except ProcessLookupError:
+            continue
+
+
+def status():
+    visible = visible_workspaces()
+
+    result = []
+
+    for pid, workspace in matrix_processes():
+        state = process_state(pid)
+
+        result.append({
+            "pid": pid,
+            "workspace": workspace,
+            "visible": workspace in visible,
+            "state": state,
+            "paused": state == "T"
+        })
+
+    print(json.dumps(result, indent=2))
+
+
+def main():
+    action = (
+        sys.argv[1]
+        if len(sys.argv) > 1
+        else "sync"
+    )
+
+    if action == "sync":
+        synchronize()
+
+    elif action == "resume":
+        synchronize(resume_all=True)
+
+    elif action == "status":
+        status()
+
+    else:
+        raise ValueError(
+            f"Unknown action: {action}"
+        )
+
+
+if __name__ == "__main__":
+    try:
+        main()
+
+    except Exception as error:
+        print(
+            f"Ambient visibility: {error}",
+            file=sys.stderr
+        )
+
+        sys.exit(1)

@@ -1,0 +1,277 @@
+#!/usr/bin/env python3
+
+import json
+import subprocess
+import sys
+import time
+import fcntl
+
+from pathlib import Path
+
+
+HOME = Path.home()
+
+SCRIPTS = HOME / ".config/personal/scripts"
+
+STATE = HOME / ".local/state/personal/ambient"
+
+CONFIG = HOME / ".config/personal/ui/ambient/shell.qml"
+
+LOCK = STATE / "recovery.lock"
+
+COOLDOWN = STATE / "recovery-cooldown"
+
+PANELS = {
+    "terminal": ("ambient-art", "AMBIENT — Terminal"),
+    "spotify": ("ambient-spotify", "AMBIENT — Spotify"),
+    "github": ("ambient-spotify", "AMBIENT — GitHub"),
+    "session": ("ambient-spotify", "AMBIENT — Session"),
+    "clock": ("ambient-spotify", "AMBIENT — Clock")
+}
+
+QML_PANELS = {"spotify", "github", "session", "clock"}
+
+
+def execute(*args, timeout=30, check=True):
+    result = subprocess.run(
+        args,
+        capture_output=True,
+        text=True,
+        timeout=timeout
+    )
+
+    if check and result.returncode != 0:
+        raise RuntimeError(
+            result.stderr.strip()
+            or result.stdout.strip()
+            or f"Command failed: {args[0]}"
+        )
+
+    return result.stdout.strip()
+
+
+def clients():
+    return json.loads(
+        execute("hyprctl", "-j", "clients")
+    )
+
+
+def panels():
+    result = {
+        name: []
+        for name in PANELS
+    }
+
+    for client in clients():
+        if not client.get("mapped"):
+            continue
+
+        identity = (
+            client.get("class"),
+            client.get("title")
+        )
+
+        for name, expected in PANELS.items():
+            if identity == expected:
+                result[name].append(client)
+
+    return result
+
+
+def missing_panels(current):
+    return {
+        name
+        for name, windows in current.items()
+        if not windows
+    }
+
+
+def duplicate_panels(current):
+    return {
+        name
+        for name, windows in current.items()
+        if len(windows) > 1
+    }
+
+
+def reconcile():
+    execute(
+        str(SCRIPTS / "ambient-controller"),
+        "reconcile"
+    )
+
+
+def restore_layout():
+    execute(
+        str(SCRIPTS / "ambient-place")
+    )
+
+
+def sync_visibility():
+    execute(
+        str(SCRIPTS / "ambient-visibility"),
+        "sync"
+    )
+
+
+def stop_qml():
+    execute(
+        "quickshell",
+        "kill",
+        "-p",
+        str(CONFIG),
+        check=False
+    )
+
+    deadline = time.monotonic() + 5
+
+    while time.monotonic() < deadline:
+        current = panels()
+
+        if not any(current[name] for name in QML_PANELS):
+            return
+
+        time.sleep(0.2)
+
+    raise RuntimeError(
+        "AMBIENT Quickshell windows did not close"
+    )
+
+
+def wait_for_panels(timeout=12):
+    deadline = time.monotonic() + timeout
+
+    while time.monotonic() < deadline:
+        current = panels()
+
+        if (
+            not missing_panels(current)
+            and not duplicate_panels(current)
+        ):
+            return current
+
+        time.sleep(0.2)
+
+    current = panels()
+
+    raise RuntimeError(
+        f"Missing: {sorted(missing_panels(current))}; "
+        f"Duplicates: {sorted(duplicate_panels(current))}"
+    )
+
+
+def cooldown_active():
+    try:
+        previous = float(COOLDOWN.read_text())
+
+        elapsed = time.time() - previous
+
+        return 0 <= elapsed < 15
+
+    except (OSError, ValueError):
+        return False
+
+
+def mark_recovery():
+    COOLDOWN.write_text(str(time.time()))
+
+
+def recover():
+    current = panels()
+
+    missing = missing_panels(current)
+
+    duplicates = duplicate_panels(current)
+
+    if duplicates:
+        raise RuntimeError(
+            f"Duplicate panels: {sorted(duplicates)}"
+        )
+
+    if not missing:
+        return
+
+    if cooldown_active():
+        raise RuntimeError(
+            "Recovery cooldown active"
+        )
+
+    mark_recovery()
+
+    print(
+        "Recovering: " + ", ".join(sorted(missing)),
+        flush=True
+    )
+
+    if missing & QML_PANELS:
+        stop_qml()
+
+    reconcile()
+
+    wait_for_panels()
+
+    restore_layout()
+
+    sync_visibility()
+
+    print("All ambient panels recovered", flush=True)
+
+
+def status():
+    current = panels()
+
+    result = {
+        "healthy": (
+            not missing_panels(current)
+            and not duplicate_panels(current)
+        ),
+        "missing": sorted(missing_panels(current)),
+        "duplicates": sorted(duplicate_panels(current)),
+        "panels": {}
+    }
+
+    for name, windows in current.items():
+        result["panels"][name] = [
+            {
+                "address": window["address"],
+                "pid": window["pid"],
+                "workspace": window["workspace"].get("id"),
+                "floating": window["floating"]
+            }
+            for window in windows
+        ]
+
+    print(json.dumps(result, indent=2))
+
+
+def main():
+    STATE.mkdir(parents=True, exist_ok=True)
+
+    action = sys.argv[1] if len(sys.argv) > 1 else "recover"
+
+    with LOCK.open("a") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+
+        if action == "recover":
+            recover()
+
+        elif action == "status":
+            status()
+
+        else:
+            raise ValueError(
+                f"Unknown action: {action}"
+            )
+
+
+if __name__ == "__main__":
+    try:
+        main()
+
+    except Exception as error:
+        print(
+            f"Ambient recovery: {error}",
+            file=sys.stderr
+        )
+
+        sys.exit(1)

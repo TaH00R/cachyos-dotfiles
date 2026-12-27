@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+config="$HOME/.config/personal/ui/desktop/shell.qml"
+store="$HOME/.config/personal/scripts/clipboard-store"
+
+case "${1:-toggle}" in
+    start)
+        quickshell -d -p "$config"
+        ;;
+
+    stop)
+        quickshell kill -p "$config"
+        ;;
+
+    restart)
+        quickshell kill -p "$config" || true
+        quickshell -d -p "$config"
+        ;;
+
+    debug)
+        quickshell kill -p "$config" || true
+        quickshell -p "$config"
+        ;;
+
+    toggle|open|close|status)
+        quickshell -p "$config" ipc call clipboard "${1:-toggle}"
+        ;;
+
+    private)
+        "$store" private "${2:-toggle}"
+        ;;
+
+    stats)
+        "$store" status
+        ;;
+
+    *)
+        printf 'Usage: clipboard {start|stop|restart|debug|toggle|open|close|status|private|stats}\n'
+        exit 1
+        ;;
+esac

@@ -1,0 +1,25 @@
+#!/bin/bash
+# Mirrors the active power-profiles-daemon profile to the laptop firmware.
+# This Acer rejects "performance" (Turbo), so Performance uses the highest
+# mode that works: "balanced-performance".
+target="${1:-/sys/firmware/acpi/platform_profile}"
+name=org.freedesktop.UPower.PowerProfiles
+path=/org/freedesktop/UPower/PowerProfiles
+
+apply() {
+    local mode
+    case "$(busctl --system get-property $name $path $name ActiveProfile)" in
+        *'"performance"'*) mode=balanced-performance ;;
+        *'"balanced"'*)    mode=balanced ;;
+        *'"power-saver"'*) mode=low-power ;;
+        *) return ;;
+    esac
+    echo "$mode" > "$target" && echo "platform profile: $mode"
+}
+
+gdbus monitor --system --dest $name --object-path $path |
+while read -r line; do
+    case "$line" in
+        *"is owned by"*|*ActiveProfile*) apply ;;
+    esac
+done

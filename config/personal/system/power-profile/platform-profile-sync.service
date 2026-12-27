@@ -1,0 +1,12 @@
+[Unit]
+Description=Sync power profile to laptop firmware
+After=power-profiles-daemon.service
+PartOf=power-profiles-daemon.service
+
+[Service]
+ExecStart=/usr/local/bin/platform-profile-sync
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=power-profiles-daemon.service

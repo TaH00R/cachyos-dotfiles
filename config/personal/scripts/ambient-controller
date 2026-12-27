@@ -1,0 +1,526 @@
+#!/usr/bin/env python3
+
+import json
+import sys
+import time
+import subprocess
+import fcntl
+import shlex
+
+from pathlib import Path
+
+
+HOME = Path.home()
+
+ROOT = HOME / ".config/personal"
+
+STATE = HOME / ".local/state/personal/ambient"
+
+LOCK = STATE / "controller.lock"
+
+COMPONENTS = {
+    "ambient-art": shlex.quote(
+        str(ROOT / "scripts/ambient-art")
+    ),
+    "ambient-spotify": (
+        "quickshell -d -p "
+        + shlex.quote(
+            str(ROOT / "ui/ambient/shell.qml")
+        )
+    )
+}
+
+WINDOW_CLASSES = {
+    *COMPONENTS,
+    "ambient-test",
+    "ambient-dashboard"
+}
+
+
+def hyprctl(*args):
+    result = subprocess.run(
+        ["hyprctl", *args],
+        capture_output=True,
+        text=True,
+        timeout=5
+    )
+
+    if result.returncode != 0:
+        raise RuntimeError(
+            result.stderr.strip()
+            or result.stdout.strip()
+        )
+
+    return result.stdout.strip()
+
+
+def query(name):
+    return json.loads(
+        hyprctl("-j", name)
+    )
+
+
+def dispatch(expression):
+    result = hyprctl(
+        "dispatch",
+        expression
+    )
+
+    if result.lower() != "ok":
+        raise RuntimeError(result)
+
+
+def workspace_id(workspace):
+    if not isinstance(workspace, dict):
+        return None
+
+    if workspace.get("type") == "special":
+        return None
+
+    value = workspace.get("id")
+
+    if isinstance(value, int) and value > 0:
+        return value
+
+    return None
+
+
+def client_workspace(client):
+    return workspace_id(
+        client.get("workspace", {})
+    )
+
+
+def client_class(client):
+    current = client.get("class", "")
+    initial = client.get("initialClass", "")
+
+    if current in WINDOW_CLASSES:
+        return current
+
+    if initial in WINDOW_CLASSES:
+        return initial
+
+    return current
+
+
+def is_ambient(client):
+    return client_class(client) in WINDOW_CLASSES
+
+
+def clients():
+    return [
+        client
+        for client in query("clients")
+        if client.get("mapped", False)
+    ]
+
+
+def workspaces():
+    return [
+        workspace
+        for workspace in query("workspaces")
+        if workspace_id(workspace) is not None
+    ]
+
+
+def active_workspace():
+    return workspace_id(
+        query("activeworkspace")
+    )
+
+
+def ambient_clients(windows=None):
+    if windows is None:
+        windows = clients()
+
+    return [
+        client
+        for client in windows
+        if is_ambient(client)
+    ]
+
+
+def ambient_ids(windows=None):
+    return {
+        workspace
+        for client in ambient_clients(windows)
+        if (workspace := client_workspace(client))
+        is not None
+    }
+
+
+def ambient_workspace():
+    ids = ambient_ids()
+
+    if len(ids) == 1:
+        return next(iter(ids))
+
+    return None
+
+
+def working_workspaces(windows=None):
+    if windows is None:
+        windows = clients()
+
+    result = {
+        workspace
+        for client in windows
+        if not is_ambient(client)
+        and (
+            workspace := client_workspace(client)
+        ) is not None
+    }
+
+    active = active_workspace()
+
+    if active is not None:
+        if active not in ambient_ids(windows):
+            result.add(active)
+
+    return sorted(result)
+
+
+def desired_workspace():
+    return max(
+        working_workspaces(),
+        default=1
+    ) + 1
+
+
+def focus(workspace):
+    dispatch(
+        f"hl.dsp.focus({{ workspace = {workspace} }})"
+    )
+
+
+def move_window(client, workspace):
+    address = json.dumps(
+        "address:" + client["address"]
+    )
+
+    dispatch(
+        f"hl.dsp.window.move({{ "
+        f"window = {address}, "
+        f"workspace = {workspace}, "
+        f"follow = false }})"
+    )
+
+
+def close_window(client):
+    address = json.dumps(
+        "address:" + client["address"]
+    )
+
+    dispatch(
+        f"hl.dsp.window.close({{ window = {address} }})"
+    )
+
+
+def launch_component(name, workspace):
+    command = json.dumps(
+        COMPONENTS[name]
+    )
+
+    rule = json.dumps(
+        f"{workspace} silent"
+    )
+
+    dispatch(
+        f"hl.dsp.exec_cmd({command}, "
+        f"{{ workspace = {rule} }})"
+    )
+
+    for _ in range(60):
+        time.sleep(0.1)
+
+        matches = [
+            client
+            for client in ambient_clients()
+            if client_class(client) == name
+        ]
+
+        if not matches:
+            continue
+
+        client = matches[0]
+
+        if client_workspace(client) != workspace:
+            move_window(client, workspace)
+
+        print(
+            f"Started {name} on workspace {workspace}"
+        )
+
+        return
+
+    raise RuntimeError(
+        f"{name} did not appear"
+    )
+
+
+def ensure_components(workspace):
+    running = {
+        client_class(client)
+        for client in ambient_clients()
+    }
+
+    for name in COMPONENTS:
+        if name not in running:
+            launch_component(name, workspace)
+
+
+def relocate(target):
+    if target < 1:
+        raise ValueError(
+            "Workspace must be a positive integer"
+        )
+
+    windows = clients()
+
+    ambient = ambient_clients(windows)
+
+    if any(
+        client_workspace(client) == target
+        and not is_ambient(client)
+        for client in windows
+    ):
+        raise RuntimeError(
+            f"Workspace {target} contains working applications"
+        )
+
+    if not ambient:
+        return target
+
+    moving = [
+        client
+        for client in ambient
+        if client_workspace(client) != target
+    ]
+
+    if not moving:
+        return target
+
+    sources = ambient_ids(windows)
+
+    source = (
+        next(iter(sources))
+        if len(sources) == 1
+        else None
+    )
+
+    destination_exists = any(
+        workspace_id(workspace) == target
+        for workspace in workspaces()
+    )
+
+    source_shared = any(
+        client_workspace(client) == source
+        and not is_ambient(client)
+        for client in windows
+    )
+
+    native = (
+        source is not None
+        and source != target
+        and not destination_exists
+        and not source_shared
+        and all(
+            client_workspace(client) == source
+            for client in ambient
+        )
+    )
+
+    if native:
+        dispatch(
+            f"hl.dsp.workspace.change_id({{ "
+            f"workspace = {source}, "
+            f"id = {target} }})"
+        )
+
+        print(
+            f"Ambient relocated: {source} → {target}"
+        )
+
+    else:
+        for client in moving:
+            move_window(client, target)
+
+        print(
+            f"Ambient components gathered on workspace {target}"
+        )
+
+    for _ in range(20):
+        if all(
+            client_workspace(client) == target
+            for client in ambient_clients()
+        ):
+            return target
+
+        time.sleep(0.05)
+
+    raise RuntimeError(
+        f"Unable to relocate all components to {target}"
+    )
+
+
+def reconcile():
+    target = desired_workspace()
+
+    relocate(target)
+
+    ensure_components(target)
+
+    for client in ambient_clients():
+        if client_class(client) == "ambient-test":
+            close_window(client)
+
+    relocate(target)
+
+    print(
+        f"Ambient correctly positioned on workspace {target}"
+    )
+
+    return target
+
+
+def start():
+    return reconcile()
+
+
+def show():
+    target = reconcile()
+
+    focus(target)
+
+    for client in ambient_clients():
+        if client_class(client) == "ambient-art":
+            address = json.dumps("address:" + client["address"])
+
+            dispatch(f"hl.dsp.focus({{ window = {address} }})")
+
+
+def new_workspace():
+    target = reconcile()
+
+    relocate(target + 1)
+
+    focus(target)
+
+    print(
+        f"Created working workspace {target}"
+    )
+
+
+def stop():
+    for client in ambient_clients():
+        close_window(client)
+
+    # Closing its windows does not end the shell.
+    subprocess.run(
+        ["quickshell", "kill", "-p", str(ROOT / "ui/ambient/shell.qml")],
+        capture_output=True,
+        timeout=5
+    )
+
+    print("Ambient stopped")
+
+
+def status():
+    windows = clients()
+
+    ids = ambient_ids(windows)
+
+    running = {
+        client_class(client)
+        for client in ambient_clients(windows)
+    }
+
+    result = {
+        "ambient": (
+            next(iter(ids))
+            if len(ids) == 1
+            else None
+        ),
+        "ambient_workspaces": sorted(ids),
+        "working": working_workspaces(windows),
+        "desired": max(
+            working_workspaces(windows),
+            default=1
+        ) + 1,
+        "active": active_workspace(),
+        "components": {
+            name: name in running
+            for name in COMPONENTS
+        },
+        "windows": [
+            {
+                "class": client_class(client),
+                "address": client["address"],
+                "workspace": client_workspace(client)
+            }
+            for client in ambient_clients(windows)
+        ]
+    }
+
+    print(
+        json.dumps(result, indent=2)
+    )
+
+
+def main():
+    STATE.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
+    action = (
+        sys.argv[1]
+        if len(sys.argv) > 1
+        else "status"
+    )
+
+    with LOCK.open("a") as lock:
+        fcntl.flock(
+            lock.fileno(),
+            fcntl.LOCK_EX
+        )
+
+        if action == "start":
+            start()
+
+        elif action == "stop":
+            stop()
+
+        elif action == "show":
+            show()
+
+        elif action == "new":
+            new_workspace()
+
+        elif action == "reconcile":
+            reconcile()
+
+        elif action == "status":
+            status()
+
+        elif action == "move":
+            relocate(int(sys.argv[2]))
+
+        else:
+            raise ValueError(
+                f"Unknown action: {action}"
+            )
+
+
+if __name__ == "__main__":
+    try:
+        main()
+
+    except Exception as error:
+        print(
+            f"Ambient: {error}",
+            file=sys.stderr
+        )
+
+        sys.exit(1)

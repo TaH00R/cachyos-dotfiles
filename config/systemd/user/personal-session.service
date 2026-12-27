@@ -1,0 +1,13 @@
+[Unit]
+Description=Personal Desktop Session Tracker
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.config/personal/ambient/session/tracker.py daemon
+Restart=on-failure
+RestartSec=2
+UMask=0077
+
+[Install]
+WantedBy=graphical-session.target

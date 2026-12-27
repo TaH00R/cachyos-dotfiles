@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+tracker="$HOME/.config/personal/ambient/session/tracker.py"
+
+exec swayidle -w \
+    timeout 120 "$tracker idle" \
+    resume "$tracker active" \
+    before-sleep "$tracker sleep" \
+    after-resume "$tracker active"

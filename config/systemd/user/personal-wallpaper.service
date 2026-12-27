@@ -1,0 +1,13 @@
+[Unit]
+Description=Personal Wallpaper Daemon
+PartOf=graphical-session.target
+After=graphical-session-pre.target
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/awww-daemon --format xrgb
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

@@ -1,0 +1,13 @@
+[Unit]
+Description=Personal Idle Lock Manager
+PartOf=graphical-session.target
+After=graphical-session-pre.target
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/hypridle
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target
