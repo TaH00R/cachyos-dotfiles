@@ -8,6 +8,11 @@ config/systemd/user                           .config/systemd/user
 config/zsh/.zshrc                             .config/zsh/.zshrc
 config/zsh/user.zsh                           .config/zsh/user.zsh
 config/autostart/personal-discord.desktop     .config/autostart/personal-discord.desktop
+config/applications/personal-tools.desktop       .local/share/applications/personal-tools.desktop
+config/applications/personal-files.desktop       .local/share/applications/personal-files.desktop
+config/applications/personal-network.desktop       .local/share/applications/personal-network.desktop
+config/applications/personal-desktop.desktop       .local/share/applications/personal-desktop.desktop
+config/applications/personal-media.desktop         .local/share/applications/personal-media.desktop
 bin/dots                                      .local/bin/dots
 bin/cache-clean                               .local/bin/cache-clean
 bin/tmp-clean                                 .local/bin/tmp-clean

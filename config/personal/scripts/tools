@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Open System, File, Network, Desktop or Sound and screen tools, or show another page of the open window.
+# file-tools, network-tools, desktop-tools and media-tools are links to this script: the name it is called by picks the app.
+
+set -euo pipefail
+
+case "$(basename "$0")" in
+    file-tools) file=files app=personal-files ;;
+    network-tools) file=network app=personal-network ;;
+    desktop-tools) file=desktop app=personal-desktop ;;
+    media-tools) file=media app=personal-media ;;
+    *) file=shell app=personal-tools ;;
+esac
+
+config="$HOME/.config/personal/ui/tools/$file.qml"
+page="${1:-}"
+
+if [[ -n "$page" ]] && ! grep -q "{ id: \"$page\"," "$config"; then
+    printf 'Usage: %s [PAGE]\nPages: %s\n' "$(basename "$0")" \
+        "$(grep -oP '\{ id: "\K\w+' "$config" | paste -sd ' ')" >&2
+    exit 1
+fi
+
+if quickshell -p "$config" ipc call tools open "$page" >/dev/null 2>&1; then
+    hyprctl dispatch "hl.dsp.focus({ window = \"class:^($app)\$\" })" >/dev/null
+    exit 0
+fi
+
+# Drawn by the Intel chip only, so opening this never wakes the NVIDIA card.
+mesa=/usr/share/glvnd/egl_vendor.d/50_mesa.json
+[[ ! -f "$mesa" ]] || export __EGL_VENDOR_LIBRARY_FILENAMES="$mesa"
+
+TOOLS_PAGE="$page" exec quickshell -d -p "$config"

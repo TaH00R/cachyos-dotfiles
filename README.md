@@ -66,6 +66,56 @@ It needs Spotify Premium. Run `music login` once to connect your account. Until 
 
 The project picker lists `~/projects`, newest first, with each one's branch and unsaved files. `Enter` opens the editor and a terminal there; `Alt+Enter` opens only the terminal.
 
+## System tools
+
+`Super+X` opens one window with twelve tools: tasks, resources, devices, services, startup apps, events, system info, kernels, diagnostics, environment variables, users and groups, and scheduled tasks. `tools services` opens a page directly.
+
+- `Ctrl+Tab` changes page, `Ctrl+F` searches, `F5` refreshes and `Esc` goes back or closes.
+- Anything that needs administrator rights asks for your password first.
+- Kernel installs, updates and password changes continue in a terminal, so you see what they do.
+- Environment changes apply at the next sign-in. Those and new scheduled tasks stay out of git, because they can hold private values.
+
+It is a separate program from the desktop shell and uses nothing while closed.
+
+## File tools
+
+`Super+Shift+X` opens a second app for files and drives: disk usage, partitions, duplicates, bulk rename, file locks, file integrity, drive health, backups, secure erase, clean up, permissions and folder comparison. `file-tools backup` opens a page directly.
+
+- Removed files go to the trash, except in Secure erase.
+- The system drive can't be formatted here, and erasing anything else asks you to type its name.
+- Bulk rename shows every new name first, never overwrites a file, and can undo the last run.
+- Backups are plain dated folders. Unchanged files are shared between versions, so they take no extra space.
+- Overwriting a file on btrfs does not reliably destroy it, and Secure erase says so.
+
+## Network tools
+
+`Super+Alt+X` opens a third app: network monitor, connections, ports, DNS test, speed test, firewall, VPN, data use, devices nearby and the hosts file. `network-tools firewall` opens a page directly.
+
+- Data use is counted every 5 minutes by `personal-traffic.timer`. On a new install, turn it on with Start recording on that page.
+- The speed test uses Cloudflare's servers, the DNS test also asks Cloudflare, Google and Quad9, and nothing is sent until you start one.
+- Firewall uses ufw. Ports opened by Docker go past it, and Ports points those out.
+- Hosts file keeps a copy from before the last change, so it can be undone.
+
+## Desktop tools
+
+`Super+Ctrl+X` opens a fourth app for Hyprland itself: settings, window rules, window layouts, shortcuts, key remapping, mouse, monitors, always on top, a ruler and pointer tools, window profiles, app workspaces and opacity. `desktop-tools shortcuts` opens a page directly.
+
+- Changes are kept in `config/hypr/desktop-tools.json`. `config/hypr/config/desktop-tools.lua` is made from it and loaded last, so the hand-written files are never edited.
+- Hyprland checks every change before it is saved, and it is rolled back if a reload reports an error.
+- Monitor changes and key remaps undo themselves unless confirmed within 15 seconds.
+- Remapped keys also use `~/.config/xkb`, which is not part of this repo. On a new computer, set them again.
+- Window profiles stay on this computer, in `~/.local/state/personal/tools/profiles`.
+
+## Sound and screen tools
+
+`Super+Ctrl+Shift+X` opens a fifth app: volume mixer, audio devices, microphone, equalizer, sound connections, brightness, night light, screen colours and a screen recorder. `media-tools mixer` opens a page directly. Sliders can be dragged.
+
+- The equalizer is a PipeWire filter in front of the output in use, run by `personal-equalizer.service` while it is on. Nothing else needs to be chosen as the output.
+- The microphone level is only read while you watch it.
+- The night light writes its schedule to `config/hypr/hyprsunset.conf`.
+- Screen colours makes a colour profile from what you set by eye, or takes one made with a measuring device. A new one has to be confirmed within 15 seconds, or it is undone.
+- The recorder asks which screen, window or area to record, and saves mp4 files in `Videos/Recordings`. `~/.config/personal/tools/recorder.py toggle` starts and stops it, and the page can give it a shortcut.
+
 ## Shortcuts worth knowing
 
 | Keys | Action |
@@ -100,6 +150,7 @@ dots edit             open the config in your editor
 |---|---|
 | `cache-clean` | Clears app and developer caches that have grown past their size limit |
 | `cache-clean -n` | Shows what would be cleared, without changing anything |
+| `cache-clean -o npm` | Clears just one of them |
 | `cache-clean -a` | Clears every listed cache, whatever its size |
 | `cache-clean -s` | Also trims old pacman packages, crash dumps and logs (asks for your password) |
 | `tmp-clean` | Removes your own files in `/tmp` that have not been touched for a day |
@@ -132,8 +183,9 @@ A few things are specific to my setup:
 
 | Folder | What is in it |
 |---|---|
-| `config/personal/ui` | The interface: `desktop` (bar, notifications, clipboard, switcher, wallpapers, screenshot selector), `ambient`, `snap` (preview card) and `launcher` |
+| `config/personal/ui` | The interface: `desktop` (bar, notifications, clipboard, switcher, wallpapers, screenshot selector), `ambient`, `snap` (preview card), `tools` (System, File, Network, Desktop, and Sound and screen tools) and `launcher` |
 | `config/personal/scripts` | The commands behind the shortcuts |
+| `config/personal/tools` | What those five apps read and change |
 | `config/personal/theme` | Turns a wallpaper into a palette and applies it |
 | `config/hypr` | Hyprland, in Lua |
 | `config/systemd/user` | Background services |

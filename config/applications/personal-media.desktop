@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Sound and screen tools
+Comment=Volume mixer, audio devices, equalizer, brightness, night light, colours and screen recorder
+Exec=sh -c "exec ~/.config/personal/scripts/media-tools"
+Icon=preferences-desktop-multimedia
+Categories=AudioVideo;
+Keywords=volume;mixer;audio;sound;microphone;equalizer;pipewire;brightness;night light;blue light;colour;color;calibration;record;screen recorder;
+StartupWMClass=personal-media

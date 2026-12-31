@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Things drawn over the screen for a moment. highlight runs until it is called again.
+# Usage: overlay ruler|locate|highlight   (the others are started by the tools)
+
+set -euo pipefail
+
+folder="$HOME/.config/personal/ui/tools"
+mode="${1:-}"
+
+case "$mode" in
+    highlight)
+        quickshell -p "$folder/highlight.qml" ipc call highlight stop >/dev/null 2>&1 && exit 0
+        file=highlight.qml ;;
+    ruler | locate | zones | design | pictures)
+        # A second one would sit on top of the first.
+        quickshell kill -p "$folder/overlay.qml" >/dev/null 2>&1 || true
+        file=overlay.qml ;;
+    *)
+        sed -n '3s/^# //p' "$0" >&2
+        exit 1 ;;
+esac
+
+# Drawn by the Intel chip only, so this never wakes the NVIDIA card.
+mesa=/usr/share/glvnd/egl_vendor.d/50_mesa.json
+[[ ! -f "$mesa" ]] || export __EGL_VENDOR_LIBRARY_FILENAMES="$mesa"
+
+OVERLAY_MODE="$mode" OVERLAY_DATA="${2:-}" exec quickshell -d -p "$folder/$file"

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=File tools
+Comment=Disk usage, partitions, duplicates, renaming, backups, permissions and more
+Exec=sh -c "exec ~/.config/personal/scripts/file-tools"
+Icon=system-file-manager
+Categories=System;
+Keywords=disk usage;partitions;duplicates;bulk rename;file locks;checksum;integrity;smart;drive health;backup;restore;secure erase;shred;clean;cache;permissions;compare;
+StartupWMClass=personal-files

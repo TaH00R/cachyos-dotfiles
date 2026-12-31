@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=System tools
+Comment=Tasks, resources, devices, services, events, kernels, users and more
+Exec=sh -c "exec ~/.config/personal/scripts/tools"
+Icon=utilities-system-monitor
+Categories=System;
+Keywords=task manager;monitor;device manager;services;startup;event viewer;system info;kernel;diagnostics;environment;users;groups;schedule;timers;
+StartupWMClass=personal-tools

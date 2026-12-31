@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Network tools
+Comment=Speed, connections, ports, DNS, firewall, VPN, data use, devices and hosts file
+Exec=sh -c "exec ~/.config/personal/scripts/network-tools"
+Icon=preferences-system-network
+Categories=Network;
+Keywords=network;wifi;internet;ports;dns;speed test;firewall;ufw;vpn;wireguard;openvpn;bandwidth;data usage;devices;lan;hosts;
+StartupWMClass=personal-network

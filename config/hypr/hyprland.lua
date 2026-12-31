@@ -134,3 +134,6 @@ require("config.personal-gestures")
 require("config.hardware")
 require("config.workspace-binds")
 require("config.extras")
+
+-- What is set in Desktop tools. Last, so it wins.
+require("config.desktop-tools")

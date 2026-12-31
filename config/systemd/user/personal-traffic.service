@@ -1,0 +1,7 @@
+[Unit]
+Description=Add up network use for Network tools
+
+[Service]
+Type=oneshot
+ExecStart=%h/.config/personal/tools/traffic_log.py
+Nice=10

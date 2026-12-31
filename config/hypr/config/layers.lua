@@ -30,3 +30,12 @@ hl.layer_rule({
     },
     no_anim = true,
 })
+
+-- Zone picker, ruler and pointer rings: they must appear at once.
+hl.layer_rule({
+    name = "personal-overlay",
+    match = {
+        namespace = "^personal-overlay$",
+    },
+    no_anim = true,
+})

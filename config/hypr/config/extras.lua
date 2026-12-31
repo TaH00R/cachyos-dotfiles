@@ -8,6 +8,11 @@ end
 bind("SUPER + O", "projects", "Open a project")
 bind("SUPER + Z", "focus", "Focus session (25 min)")
 bind("SUPER + SHIFT + C", "pick-colour", "Pick a colour")
+bind("SUPER + X", "tools", "System tools")
+bind("SUPER + SHIFT + X", "file-tools", "File tools")
+bind("SUPER + ALT + X", "network-tools", "Network tools")
+bind("SUPER + CTRL + X", "desktop-tools", "Desktop tools")
+bind("SUPER + CTRL + SHIFT + X", "media-tools", "Sound and screen tools")
 
 bind("SUPER + SHIFT + P", "music library", "Music: playlists")
 bind("SUPER + R", "music reshuffle", "Music: shuffle again")

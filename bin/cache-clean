@@ -3,7 +3,7 @@
 # Never touches projects, documents, Docker, logins or app settings.
 set -uo pipefail
 
-DRY=0 SYSTEM=0 ALL=0
+DRY=0 SYSTEM=0 ALL=0 ONLY=
 
 usage() {
     cat <<'EOF'
@@ -11,6 +11,7 @@ Usage: cache-clean [options]
   -n, --dry-run   show what would be cleared, change nothing
   -a, --all       ignore the size limits and clear every listed cache
   -s, --system    also clean pacman packages, crash dumps and logs (uses sudo)
+  -o, --only NAME clear just this one, whatever its size (a name from the list)
   -h, --help      show this help
 EOF
 }
@@ -20,6 +21,8 @@ while (($#)); do
         -n|--dry-run) DRY=1 ;;
         -a|--all)     ALL=1 ;;
         -s|--system)  SYSTEM=1 ;;
+        -o|--only)    [[ -n ${2:-} ]] || { usage >&2; exit 2; }
+                      ONLY=$2 ALL=1; shift ;;
         -h|--help)    usage; exit 0 ;;
         *)            usage >&2; exit 2 ;;
     esac
@@ -43,6 +46,7 @@ running() { [[ -n $1 ]] && pgrep -u "$UID" -ix -- "$1" >/dev/null; }
 clean() {
     local label=$1 limit=$2 procs=$3 dir size=0 n
     shift 3
+    [[ -z $ONLY || $ONLY == "$label" ]] || return 0
     local dirs=()
     for dir in "$@"; do
         # Skip symlinks and anything that resolves elsewhere.
@@ -87,7 +91,7 @@ clean "Discord"      500 'discord.*'          "$F"/discord/{Cache,"Code Cache",G
 clean "VS Code"      300 'code'               "$F/Code/CachedExtensionVSIXs"
 
 # uv knows which entries are unused, so let it decide.
-if command -v uv >/dev/null && [[ -d $C/uv ]] && ((!DRY)); then
+if [[ -z $ONLY || $ONLY == uv ]] && command -v uv >/dev/null && [[ -d $C/uv ]] && ((!DRY)); then
     echo "uv"
     timeout 120 uv cache prune 2>&1 | sed 's/^/  /' || failed=1
 fi

@@ -7,6 +7,11 @@ config/personal/lockscreen/hyprlock.conf
 # Which services are switched on is recorded by install.sh, not here
 config/systemd/user/*.wants/
 
+# Made in the system tools window; commands and values can be private
+config/systemd/user/task-*
+config/uwsm/env.d/95-tools.sh
+config/uwsm/env.d/.95-tools.tmp
+
 __pycache__/
 *.pyc
 *.bak

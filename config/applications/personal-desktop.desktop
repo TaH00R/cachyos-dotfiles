@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Desktop tools
+Comment=Hyprland settings, window rules, layouts, shortcuts, monitors, mouse and more
+Exec=sh -c "exec ~/.config/personal/scripts/desktop-tools"
+Icon=preferences-desktop
+Categories=Settings;
+Keywords=hyprland;window rules;zones;layouts;shortcuts;keybinds;remap;mouse;monitor;always on top;ruler;magnifier;zoom;workspace;profile;opacity;
+StartupWMClass=personal-desktop
